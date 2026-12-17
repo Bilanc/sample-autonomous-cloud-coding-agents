@@ -19,9 +19,5 @@ The setup notes identify which predecessor branches were merged. If a merge \
 was aborted, the fetched branch is available as `origin/<pred-branch>`. Merge \
 it and resolve the conflicts. Even a clean merge may affect how the changes fit together.
 
-The combined result must build. Run `{build_command}`, available linters and \
-type-checkers, and the project's tests if it has them.
-
-Post a brief PR comment summarizing the predecessor update, any conflicts \
-resolved and the build/test results.\
+Post a brief PR comment summarizing the predecessor update and any conflicts resolved.\
 """

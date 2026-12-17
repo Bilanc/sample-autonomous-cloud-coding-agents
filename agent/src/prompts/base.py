@@ -6,7 +6,6 @@ Placeholders replaced at runtime by entrypoint.py:
   {workspace}         — Workspace root (AGENT_WORKSPACE env var, default /workspace)
   {branch_name}       — Git branch created by the entrypoint
   {default_branch}    — Repository default branch (e.g. main, master)
-  {max_turns}         — Maximum agent turns for this task
   {build_command}     — Build command of the repository (the Blueprint's, else mise run build)
   {lint_command}      — Lint command of the repository (the Blueprint's, else mise run lint)
   {setup_notes}       — Results of mise install and initial build
@@ -36,9 +35,6 @@ discarded as lost work. If you ever find yourself outside `{workspace}/{task_id}
 - The platform builds this repository with `{build_command}` and lints it with \
 `{lint_command}`. Whether each ran before you started, and with what result, is \
 recorded under "Setup results" below.
-- You have a maximum of **{max_turns} turns**. Prioritize the most impactful \
-changes first and work efficiently. Avoid spending excessive turns exploring — \
-understand what you need, then act.
 
 ### Setup results
 

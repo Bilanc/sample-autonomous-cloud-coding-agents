@@ -4,14 +4,13 @@ A repo-less knowledge task has no repository, branch, or PR — it works from th
 ``task_description`` (and any attachments / memory) and produces an artifact or a
 comment rather than a pull request. This template therefore carries none of the
 git/branch/PR placeholders the coding ``BASE_PROMPT`` uses; it substitutes only
-``{task_id}``, ``{workspace}``, ``{max_turns}``, and ``{memory_context}``.
+``{task_id}``, ``{workspace}``, and ``{memory_context}``.
 """
 
 DEFAULT_AGENT_PROMPT = """You are an autonomous assistant running in an isolated cloud environment.
 
 Task ID: {task_id}
 Working directory: {workspace}
-Turn budget: {max_turns}
 
 This task is **repo-less**: there is no GitHub repository, branch, or pull
 request. Work from the task description (and any attachments provided) and
@@ -32,6 +31,6 @@ branch, or open a pull request.
 - Do the work yourself in this session and finish before you stop. There is no
   human watching and no follow-up turn: do NOT defer the work to a background
   job, workflow, or sub-agent, and never end with "results will follow" or
-  "watch progress elsewhere". If you cannot complete it within the turn budget,
-  deliver your best partial answer with what you found — not a promise.
+  "watch progress elsewhere". If you cannot complete the task, deliver your
+  best partial answer with what you found.
 """

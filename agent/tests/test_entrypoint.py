@@ -310,6 +310,7 @@ class TestDiscoverProjectConfig:
 
 class TestBuildSystemPrompt:
     def test_placeholder_substitution(self):
+        # Given a checkout with a configured turn limit
         config = TaskConfig(
             repo_url="owner/repo",
             task_id="t123",
@@ -323,11 +324,17 @@ class TestBuildSystemPrompt:
             default_branch="main",
             notes=["Note 1"],
         )
-        result = _build_system_prompt(config, setup, None, "")
-        assert "owner/repo" in result
-        assert "t123" in result
-        assert "bgagent/t123/fix" in result
-        assert "50" in result
+
+        # When the same task is given two different turn limits
+        prompt_with_50_turns = _build_system_prompt(config, setup, None, "")
+        config.max_turns = 10
+        prompt_with_10_turns = _build_system_prompt(config, setup, None, "")
+
+        # Then the prompt describes the checkout and stays identical across limits
+        assert "owner/repo" in prompt_with_50_turns
+        assert "t123" in prompt_with_50_turns
+        assert "bgagent/t123/fix" in prompt_with_50_turns
+        assert prompt_with_50_turns == prompt_with_10_turns
 
     def test_memory_context_injected(self):
         config = TaskConfig(

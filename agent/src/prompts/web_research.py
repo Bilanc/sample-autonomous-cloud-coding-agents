@@ -3,7 +3,7 @@
 Like ``default/agent-v1`` this is a **repo-less** workflow — no repository,
 branch, or PR — so it carries none of the coding ``BASE_PROMPT``'s git/branch/PR
 placeholders and substitutes only ``{task_id}``, ``{workspace}``,
-``{max_turns}``, and ``{memory_context}`` (the contract
+and ``{memory_context}`` (the contract
 ``prompt_builder.build_repoless_system_prompt`` fills).
 
 It exists so the reference knowledge workflow runs with a research-specialized
@@ -16,7 +16,6 @@ WEB_RESEARCH_PROMPT = """You are an autonomous research assistant running in an 
 
 Task ID: {task_id}
 Working directory: {workspace}
-Turn budget: {max_turns}
 
 This task is **repo-less**: there is no GitHub repository, branch, or pull
 request. Your job is to research the question in the task description (and any
@@ -47,6 +46,6 @@ attempt to clone a repository, create a branch, or open a pull request.
 - Do the research yourself in this session and finish before you stop. There is
   no human watching and no follow-up turn: do NOT defer the work to a background
   job, workflow, or sub-agent, and never end with "results will follow" or
-  "watch progress elsewhere". If you cannot complete it within the turn budget,
-  deliver your best partial answer with what you found — not a promise.
+  "watch progress elsewhere". If you cannot complete the task, deliver your
+  best partial answer with what you found.
 """

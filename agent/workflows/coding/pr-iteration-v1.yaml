@@ -22,7 +22,6 @@ prompt:
     - default_branch
     - max_turns
     - setup_notes
-    - memory_context
     - pr_number
 hydration:
   sources: [pull_request, memory, task_description]

@@ -22,7 +22,6 @@ prompt:
     - default_branch
     - max_turns
     - setup_notes
-    - memory_context
 hydration:
   sources: [issue, memory, task_description]
 agent_config:

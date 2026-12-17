@@ -9,7 +9,6 @@ Placeholders replaced at runtime by entrypoint.py:
   {build_command}     — Build command of the repository (the Blueprint's, else mise run build)
   {lint_command}      — Lint command of the repository (the Blueprint's, else mise run lint)
   {setup_notes}       — Results of mise install and initial build
-  {memory_context}    — Cross-task memory (repo knowledge + past episodes)
   {workflow}          — Task-specific objective and constraints (injected by __init__.py)
 """
 
@@ -39,10 +38,6 @@ recorded under "Setup results" below.
 ### Setup results
 
 {setup_notes}
-
-### Previous knowledge about this repository
-
-{memory_context}
 
 {workflow}
 

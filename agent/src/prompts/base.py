@@ -53,7 +53,6 @@ any dependencies. The container is isolated — no blast radius.
 - **No confirmation**: Never pause to wait for approval or an answer. Make \
 reasonable decisions and document them, except where the workflow above tells \
 you to ask a clarifying question.
-- **Lint before commit**: Run available linters and type-checks before each commit.
 - **Commit conventions**: Follow the repo's commit style if discoverable. \
 Otherwise use conventional commit format: `<type>(<module>): description` where \
 type is feat/fix/chore/docs/refactor/test and module is the area of the codebase \

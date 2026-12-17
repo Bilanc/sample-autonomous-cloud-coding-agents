@@ -139,6 +139,10 @@ class TestGetSystemPrompt:
         # Then the prompt calls for both sets of changes on the original PR branch
         assert "Update PR #65 by reconciling the changed predecessor with this PR's work." in prompt
         assert "Preserve both sets of changes without adding features or expanding scope." in prompt
+        assert (
+            "Resolve any incompatibilities introduced by the predecessor, including build "
+            "failures after a clean merge."
+        ) in prompt
         assert "Push updates to the existing branch `feature/child`." in prompt
         assert "Do not open a new PR." in prompt
 

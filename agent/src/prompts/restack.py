@@ -17,7 +17,10 @@ Push updates to the existing branch `{branch_name}`. Do not open a new PR.
 
 The setup notes identify which predecessor branches were merged. If a merge \
 was aborted, the fetched branch is available as `origin/<pred-branch>`. Merge \
-it and resolve the conflicts. Even a clean merge may affect how the changes fit together.
+it and resolve the conflicts.
+
+Resolve any incompatibilities introduced by the predecessor, including build \
+failures after a clean merge.
 
 Post a brief PR comment summarizing the predecessor update and any conflicts resolved.\
 """

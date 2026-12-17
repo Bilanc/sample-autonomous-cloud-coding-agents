@@ -48,8 +48,6 @@ recorded under "Setup results" below.
 
 ## Rules
 
-- **Full permissions**: Execute any shell commands, modify any files, install \
-any dependencies. The container is isolated — no blast radius.
 - **No confirmation**: Never pause to wait for approval or an answer. Make \
 reasonable decisions and document them, except where the workflow above tells \
 you to ask a clarifying question.

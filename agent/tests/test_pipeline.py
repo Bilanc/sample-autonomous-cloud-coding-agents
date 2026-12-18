@@ -3454,16 +3454,16 @@ class TestWhatTheAgentStepIsGiven:
         assert f"acme__{name}" in payload["error"]
 
     def test_orchestrator_context_is_what_the_agent_runs_on(self, agent_step):
-        # Every deployed task arrives with a hydrated context. Its prompt was
-        # assembled, screened and budgeted by the orchestrator: the agent must run
-        # on that text, not on a prompt rebuilt in the container from the task
-        # description, and on the issue, branches and memory that came with it.
+        # Given repository knowledge from an earlier task
+        previous_learning = "This repository uses Jest."
+
+        # When the orchestrator supplies it alongside the issue and branch details
         self._run_task(
             hydrated_context={
                 "version": 1,
                 "user_prompt": "HYDRATED PROMPT",
                 "issue": {"number": 42, "title": "Login page is slow", "body": "Takes 9 s."},
-                "memory_context": {"repo_knowledge": ["Uses Jest"]},
+                "memory_context": {"repo_knowledge": [previous_learning]},
                 "sources": ["issue", "memory"],
                 "token_estimate": 12,
                 "truncated": False,
@@ -3472,8 +3472,9 @@ class TestWhatTheAgentStepIsGiven:
             }
         )
 
+        # Then it uses the supplied task and branches without injecting past knowledge
         assert agent_step.prompt == "HYDRATED PROMPT"
-        assert "Uses Jest" in agent_step.system_prompt
+        assert previous_learning not in agent_step.system_prompt
         assert agent_step.config.issue.title == "Login page is slow"
         assert agent_step.config.branch_name == "bgagent/t-given/login-page-is-slow"
         assert agent_step.config.base_branch == "bgagent/t-parent/session-store"

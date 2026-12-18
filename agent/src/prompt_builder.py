@@ -27,10 +27,10 @@ def build_system_prompt(
     hydrated_context: HydratedContext | None,
     overrides: str,
 ) -> str:
-    """Assemble the system prompt with task-specific values and memory context."""
+    """Assemble the workflow's system prompt for a task with a checkout."""
     workflow_id = (config.resolved_workflow or {}).get("id", DEFAULT_WORKFLOW_ID)
-    system_prompt = get_system_prompt(workflow_id)
-    system_prompt = system_prompt.replace("{repo_url}", config.repo_url)
+    template = get_system_prompt(workflow_id)
+    system_prompt = template.replace("{repo_url}", config.repo_url)
     system_prompt = system_prompt.replace("{task_id}", config.task_id)
     system_prompt = system_prompt.replace("{workspace}", AGENT_WORKSPACE)
     system_prompt = system_prompt.replace("{branch_name}", setup.branch)
@@ -52,13 +52,14 @@ def build_system_prompt(
     )
     system_prompt = system_prompt.replace("{setup_notes}", setup_notes)
 
-    # Inject memory context from orchestrator hydration
-    memory_context_text = _render_memory_context(
-        hydrated_context,
-        heading="Repository knowledge",
-        empty="(No previous knowledge available for this repository.)",
-    )
-    system_prompt = system_prompt.replace("{memory_context}", memory_context_text)
+    # Inject memory from the orchestrator when the prompt template requests it.
+    if "{memory_context}" in template:
+        memory_context_text = _render_memory_context(
+            hydrated_context,
+            heading="Repository knowledge",
+            empty="(No previous knowledge available for this repository.)",
+        )
+        system_prompt = system_prompt.replace("{memory_context}", memory_context_text)
 
     # Substitute PR-specific placeholders
     pr_number_val = config.pr_number

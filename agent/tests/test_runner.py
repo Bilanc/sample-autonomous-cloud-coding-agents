@@ -863,9 +863,13 @@ class TestOptionsOfTheSdkClient:
     tests of their own; these check that the pieces arrive."""
 
     def test_session_gets_the_tool_lock_the_hooks_and_the_limits_of_the_task(self, monkeypatch):
+        # Given a coding task with turn and cost limits
         config = _config(max_turns=7, max_budget_usd=1.5)
+
+        # When the runner configures the SDK client
         run = _run_agent(monkeypatch, _result(), config=config, cwd="/w")
 
+        # Then the task instructions extend Claude Code and the session keeps its controls
         options = run.options
         # The one hard lock on the tools that leave work running after the
         # session: under bypassPermissions ``allowed_tools`` restricts nothing.
@@ -874,10 +878,29 @@ class TestOptionsOfTheSdkClient:
         assert options.hooks is run.hooks
         assert options.permission_mode == "bypassPermissions"
         assert options.setting_sources == ["project"]
-        assert options.system_prompt == "system"
+        assert options.system_prompt == {
+            "type": "preset",
+            "preset": "claude_code",
+            "append": "system",
+        }
         assert options.cwd == "/w"
         assert options.max_turns == 7
         assert options.max_budget_usd == 1.5
+
+    @pytest.mark.parametrize("repo_url", ["", "owner/repo"])
+    def test_optional_repo_workflows_keep_their_own_prompt(self, monkeypatch, repo_url):
+        # Given a research workflow with or without a checkout
+        config = _config(
+            resolved_workflow={"id": "knowledge/web-research-v1", "version": "1.0.0"},
+            requires_repo=False,
+            repo_url=repo_url,
+        )
+
+        # When the runner configures the SDK client
+        options = _run_agent(monkeypatch, _result(), config=config).options
+
+        # Then the research instructions remain the entire system prompt
+        assert options.system_prompt == "system"
 
     def test_read_only_task_gets_neither_a_write_tool_nor_the_clarification_tool(self, monkeypatch):
         config = _config(read_only=True, allowed_tools=["Bash", "Read", "Write", "Edit"])

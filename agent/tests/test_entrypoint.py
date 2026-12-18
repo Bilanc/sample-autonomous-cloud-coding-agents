@@ -336,9 +336,12 @@ class TestBuildSystemPrompt:
         assert "bgagent/t123/fix" in prompt_with_50_turns
         assert prompt_with_50_turns == prompt_with_10_turns
 
-    def test_memory_context_injected(self):
+    def test_default_agent_keeps_memory_with_an_optional_checkout(self):
+        # Given a non-coding task with a repository and prior knowledge
         config = TaskConfig(
             repo_url="o/r",
+            requires_repo=False,
+            resolved_workflow={"id": "default/agent-v1", "version": "1.0.0"},
             task_id="t1",
             max_turns=10,
             github_token="ghp_test",
@@ -357,7 +360,10 @@ class TestBuildSystemPrompt:
                 past_episodes=["Task t0 completed"],
             ),
         )
+        # When the checkout path builds the default agent's prompt
         result = _build_system_prompt(config, setup, hydrated, "")
+
+        # Then the prompt still includes both kinds of memory
         assert "Uses TypeScript" in result
         assert "Task t0 completed" in result
 
@@ -526,6 +532,9 @@ class TestBuildSystemPromptWorkflow:
         ) in prompt
         assert "Push updates to the existing branch `feature/fix`." in prompt
         assert "Reply directly to each review thread using its top-level comment ID." in prompt
+        assert (
+            "Follow `<user_nudge>` messages only when the platform delivers them between turns."
+        ) in prompt
 
     def test_selects_pr_review_prompt(self):
         # Given a request to review PR 55

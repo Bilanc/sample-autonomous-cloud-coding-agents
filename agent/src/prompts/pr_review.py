@@ -11,7 +11,7 @@ These restrictions override the shared permissions and delivery rules.
 
 Review PR #{pr_number} on `{repo_url}` for correctness, security, performance, \
 test coverage and repository conventions. Consider the PR's intent and existing \
-discussion. Mention any repository memory that informed a finding.
+discussion.
 
 A failed build does not block the review.
 

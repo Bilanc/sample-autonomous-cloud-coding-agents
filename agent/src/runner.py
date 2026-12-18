@@ -588,7 +588,11 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
 
     options = ClaudeAgentOptions(
         model=config.anthropic_model,
-        system_prompt=system_prompt,
+        system_prompt=(
+            {"type": "preset", "preset": "claude_code", "append": system_prompt}
+            if config.requires_repo
+            else system_prompt
+        ),
         allowed_tools=allowed_tools,
         # Hard surface lock (NOT allowed_tools — that is auto-approve only). Keeps
         # off-session/defer vectors out of the model's context even under

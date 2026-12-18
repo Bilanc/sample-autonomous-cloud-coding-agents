@@ -490,6 +490,39 @@ describe('runPreflightChecks', () => {
     expect(smCall.input.SecretId).toBe(perRepoArn);
   });
 
+  test('passes for a GitHub App installation token, for which GitHub reports no permissions', async () => {
+    mockSmSend.mockResolvedValueOnce({ SecretString: 'ghs_installation' });
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, status: 200 })
+      .mockResolvedValueOnce(githubRepoOk({ push: false, pull: false, admin: false, maintain: false, triage: false } as never))
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ data: { repository: { viewerPermission: null } } }),
+      });
+
+    const result = await runPreflightChecks('owner/repo', baseBlueprintConfig);
+
+    expect(result.passed).toBe(true);
+  });
+
+  test('still fails a token that reports read access only and no viewerPermission', async () => {
+    mockSmSend.mockResolvedValueOnce({ SecretString: 'github_pat_readonly' });
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, status: 200 })
+      .mockResolvedValueOnce(githubRepoOk({ push: false, pull: true }))
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ data: { repository: { viewerPermission: null } } }),
+      });
+
+    const result = await runPreflightChecks('owner/repo', baseBlueprintConfig);
+
+    expect(result.passed).toBe(false);
+    expect(result.failureReason).toBe(PreflightFailureReason.INSUFFICIENT_GITHUB_REPO_PERMISSIONS);
+  });
+
   test('fails INSUFFICIENT_GITHUB_REPO_PERMISSIONS when token is read-only (GraphQL viewer READ)', async () => {
     mockSmSend.mockResolvedValueOnce({ SecretString: 'ghp_readonly' });
     mockFetch

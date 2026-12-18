@@ -221,6 +221,8 @@ export interface TaskDetail {
    *  unavailable or on tasks that predate the field. */
   readonly otel_trace_id: string | null;
   readonly max_turns: number | null;
+  /** The model the task asked for; null when it runs on its repo's model or the platform default. */
+  readonly model_id: string | null;
   readonly max_budget_usd: number | null;
   /** Rev-5 DATA-1: the Claude Code CLI's own turn count, kept for
    *  debugging. Not the count `max_turns` limits, and it can exceed the
@@ -556,6 +558,8 @@ export interface CreateTaskRequest {
   readonly issue_number?: number;
   readonly task_description?: string;
   readonly max_turns?: number;
+  /** One of the deployment's models (``<geo>.<model-id>``), over the repo's model, for this task only. */
+  readonly model_id?: string;
   readonly max_budget_usd?: number;
   /** Workflow selector ``<id>[@<constraint>]``. Replaces ``task_type`` (#248).
    *  Omitted ⇒ the create-task boundary resolves via the fallback ladder. */

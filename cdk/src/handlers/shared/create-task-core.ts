@@ -61,7 +61,11 @@ import {
   toTaskDetail,
 } from './types';
 import { makeClient, makeDocClient } from './ua';
-import { computeTtlEpoch, hasTaskSpec, isValidIdempotencyKey, isValidRepo, isValidTaskDescriptionLength, MAX_ATTACHMENT_SIZE_BYTES, MAX_TASK_DESCRIPTION_LENGTH, MAX_TOTAL_ATTACHMENT_SIZE_BYTES, validateAttachments, validateMaxBudgetUsd, validateMaxTurns, validatePrNumber } from './validation';
+import {
+  computeTtlEpoch, hasTaskSpec, isValidIdempotencyKey, isValidRepo, isValidTaskDescriptionLength, MAX_ATTACHMENT_SIZE_BYTES,
+  MAX_TASK_DESCRIPTION_LENGTH, MAX_TOTAL_ATTACHMENT_SIZE_BYTES, validateAttachments, validateMaxBudgetUsd, validateMaxTurns,
+  validatePrNumber, validateTaskModelId,
+} from './validation';
 import { disallowedWorkflowModel, getWorkflowDescriptor, isValidWorkflowRef, resolveWorkflowRef, resolveWorkflowRefError } from './workflows';
 
 /**
@@ -286,14 +290,9 @@ export async function createTaskCore(
     return errorResponse(400, ErrorCode.VALIDATION_ERROR, `task_description exceeds maximum length of ${MAX_TASK_DESCRIPTION_LENGTH} characters.`, requestId);
   }
 
-  const maxTurnsResult = validateMaxTurns(body.max_turns);
-  if (maxTurnsResult === null) {
-    return errorResponse(400, ErrorCode.VALIDATION_ERROR, 'Invalid max_turns. Must be an integer between 1 and 500.', requestId);
-  }
-  // Store only user-explicit max_turns on the task record (undefined when not specified).
-  // The effective value is computed at orchestration time using the 3-tier override:
-  // platform default < per-repo Blueprint config < per-task user override.
-  const userMaxTurns = maxTurnsResult;
+  // Per-task overrides of the repo's settings: max_turns and model_id.
+  const overrides = taskOverrides(body, requestId);
+  if ('statusCode' in overrides) return overrides;
 
   const maxBudgetResult = validateMaxBudgetUsd(body.max_budget_usd);
   if (maxBudgetResult === null) {
@@ -454,6 +453,10 @@ export async function createTaskCore(
       });
     }
   }
+
+  // 2a. A model the task asks for, checked after the replay above (see checkTaskModel).
+  const modelRefusal = await checkTaskModel(body, requestId);
+  if (modelRefusal) return modelRefusal;
 
   // 2b. Fleet budget admission runs before Bedrock screening and attachment
   // processing, so an exhausted hard stop bounds rejection-path spend as well
@@ -781,7 +784,7 @@ export async function createTaskCore(
     ...(prNumberResult !== undefined && { pr_number: prNumberResult }),
     ...(body.task_description !== undefined && { task_description: body.task_description }),
     branch_name: branchName,
-    ...(userMaxTurns !== undefined && { max_turns: userMaxTurns }),
+    ...overrides,
     ...(userMaxBudgetUsd !== undefined && { max_budget_usd: userMaxBudgetUsd }),
     ...(userTrace && { trace: true }),
     ...(context.idempotencyKey && { idempotency_key: context.idempotencyKey }),
@@ -943,6 +946,56 @@ export async function createTaskCore(
   }
 
   return successResponse(201, toTaskDetail(taskRecord), requestId);
+}
+
+/**
+ * The per-task overrides of the repo's (Blueprint) settings, as task-record fields
+ * (absent when not asked for), or the 400 for an invalid one.
+ *
+ * - ``max_turns``: only a user-explicit value is stored; the effective value is
+ *   computed at orchestration time (platform default < Blueprint < this).
+ * - ``model_id``: over the repo's model for this task only. Stored as given here;
+ *   {@link checkTaskModel} decides whether it may be used, after the idempotency
+ *   replay.
+ */
+function taskOverrides(
+  body: CreateTaskRequest,
+  requestId: string,
+): { max_turns?: number; model_id?: string } | APIGatewayProxyResult {
+  const maxTurns = validateMaxTurns(body.max_turns);
+  if (maxTurns === null) {
+    return errorResponse(400, ErrorCode.VALIDATION_ERROR, 'Invalid max_turns. Must be an integer between 1 and 500.', requestId);
+  }
+  return {
+    ...(maxTurns !== undefined && { max_turns: maxTurns }),
+    ...(typeof body.model_id === 'string' && { model_id: body.model_id }),
+  };
+}
+
+/**
+ * Whether a new task may run on the ``model_id`` it asks for: one of the models the
+ * stack grants (``GRANTED_MODEL_IDS``), for a repo on the platform's runtime. A repo
+ * on its own AgentCore runtime (Blueprint ``runtime_arn``) runs under that runtime's
+ * role, which this stack's grants do not cover, so its model is its Blueprint's.
+ *
+ * Runs after the idempotency replay: a retry of an accepted request returns its
+ * task even once the model's grant is withdrawn.
+ * @returns the 400 to answer, or undefined when the model may be used (or none was asked for).
+ */
+async function checkTaskModel(body: CreateTaskRequest, requestId: string): Promise<APIGatewayProxyResult | undefined> {
+  if (body.model_id === undefined || body.model_id === null) return undefined;
+  const granted = (process.env.GRANTED_MODEL_IDS ?? '').split(',').filter(Boolean);
+  if (validateTaskModelId(body.model_id, granted) === null) {
+    return errorResponse(400, ErrorCode.VALIDATION_ERROR,
+      `Invalid model_id. Must be one of this deployment's models: ${granted.join(', ') || 'none'}.`, requestId);
+  }
+  const runtimeArn = body.repo ? (await lookupRepo(body.repo)).config?.runtime_arn : undefined;
+  if (runtimeArn) {
+    return errorResponse(400, ErrorCode.VALIDATION_ERROR,
+      `Repository '${body.repo}' runs on its own AgentCore runtime, which may not be allowed other models. `
+        + 'Set its model in its Blueprint instead of model_id.', requestId);
+  }
+  return undefined;
 }
 
 /**

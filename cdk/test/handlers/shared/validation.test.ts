@@ -43,6 +43,7 @@ import {
   validateMaxBudgetUsd,
   validateMaxTurns,
   validatePrNumber,
+  validateTaskModelId,
 } from '../../../src/handlers/shared/validation';
 import { isValidWorkflowRef } from '../../../src/handlers/shared/workflows';
 
@@ -288,6 +289,27 @@ describe('computeTtlEpoch', () => {
     const ttl = computeTtlEpoch(0);
     expect(ttl).toBeGreaterThanOrEqual(now);
     expect(ttl).toBeLessThanOrEqual(now + 1);
+  });
+});
+
+describe('validateTaskModelId', () => {
+  const granted = ['global.anthropic.claude-sonnet-4-6', 'global.anthropic.claude-opus-5-5'];
+
+  test('returns undefined when absent', () => {
+    expect(validateTaskModelId(undefined, granted)).toBeUndefined();
+    expect(validateTaskModelId(null, granted)).toBeUndefined();
+  });
+
+  test('returns a granted model', () => {
+    expect(validateTaskModelId('global.anthropic.claude-sonnet-4-6', granted)).toBe('global.anthropic.claude-sonnet-4-6');
+  });
+
+  test('refuses a model the stack does not grant, a bare id, or a non-string', () => {
+    expect(validateTaskModelId('global.anthropic.claude-haiku-4-5', granted)).toBeNull();
+    expect(validateTaskModelId('anthropic.claude-sonnet-4-6', granted)).toBeNull();
+    expect(validateTaskModelId('us.anthropic.claude-sonnet-4-6', granted)).toBeNull();
+    expect(validateTaskModelId(42, granted)).toBeNull();
+    expect(validateTaskModelId('global.anthropic.claude-sonnet-4-6', [])).toBeNull();
   });
 });
 

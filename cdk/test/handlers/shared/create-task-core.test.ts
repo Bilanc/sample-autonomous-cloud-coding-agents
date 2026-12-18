@@ -819,6 +819,49 @@ describe('createTaskCore', () => {
       expect(JSON.parse(result.body).data.model_id).toBeNull();
     });
 
+    test('returns 400 for a repo on its own AgentCore runtime, whose role the grants do not cover', async () => {
+      process.env.GRANTED_MODEL_IDS = granted;
+      mockLookupRepo.mockResolvedValue({
+        onboarded: true,
+        config: { repo: 'org/repo', status: 'active', runtime_arn: 'arn:aws:bedrock-agentcore:us-east-1:123:runtime/custom' },
+      });
+      const result = await createTaskCore(
+        { repo: 'org/repo', task_description: 'Fix it', model_id: 'global.anthropic.claude-opus-5-5' },
+        makeContext(),
+        'req-1',
+      );
+      expect(result.statusCode).toBe(400);
+      expect(JSON.parse(result.body).error.message).toContain('its own AgentCore runtime');
+      expect(mockLambdaSend).not.toHaveBeenCalled();
+    });
+
+    test('a replay returns its task even once the model it asked for is no longer granted', async () => {
+      process.env.GRANTED_MODEL_IDS = 'global.anthropic.claude-sonnet-4-6';
+      const existingItem = {
+        task_id: 'existing',
+        user_id: 'user-123',
+        status: 'SUBMITTED',
+        repo: 'org/repo',
+        model_id: 'global.anthropic.claude-opus-5-5',
+        branch_name: 'bgagent/existing/slug',
+        channel_source: 'api',
+        created_at: '2020-01-01T00:00:00.000Z',
+        updated_at: '2020-01-01T00:00:00.000Z',
+        idempotency_key: 'model-key',
+      };
+      mockSend
+        .mockResolvedValueOnce({ Items: [{ task_id: 'existing' }] })
+        .mockResolvedValueOnce({ Item: existingItem });
+      const result = await createTaskCore(
+        { repo: 'org/repo', task_description: 'Fix it', model_id: 'global.anthropic.claude-opus-5-5' },
+        makeContext({ idempotencyKey: 'model-key' }),
+        'req-1',
+      );
+      expect(result.statusCode).toBe(200);
+      expect(result.headers?.['Idempotent-Replay']).toBe('true');
+      expect(JSON.parse(result.body).data.model_id).toBe('global.anthropic.claude-opus-5-5');
+    });
+
     test('returns 400 for a model the stack does not grant, naming the ones it does', async () => {
       process.env.GRANTED_MODEL_IDS = granted;
       const result = await createTaskCore(

@@ -454,6 +454,10 @@ export async function createTaskCore(
     }
   }
 
+  // 2a. A model the task asks for, checked after the replay above (see checkTaskModel).
+  const modelRefusal = await checkTaskModel(body, requestId);
+  if (modelRefusal) return modelRefusal;
+
   // 2b. Fleet budget admission runs before Bedrock screening and attachment
   // processing, so an exhausted hard stop bounds rejection-path spend as well
   // as task creation. Headless adapters resolve Cognito groups here; direct API
@@ -950,8 +954,9 @@ export async function createTaskCore(
  *
  * - ``max_turns``: only a user-explicit value is stored; the effective value is
  *   computed at orchestration time (platform default < Blueprint < this).
- * - ``model_id``: one of the models the stack grants (``GRANTED_MODEL_IDS``), over
- *   the repo's model for this task only.
+ * - ``model_id``: over the repo's model for this task only. Stored as given here;
+ *   {@link checkTaskModel} decides whether it may be used, after the idempotency
+ *   replay.
  */
 function taskOverrides(
   body: CreateTaskRequest,
@@ -961,16 +966,36 @@ function taskOverrides(
   if (maxTurns === null) {
     return errorResponse(400, ErrorCode.VALIDATION_ERROR, 'Invalid max_turns. Must be an integer between 1 and 500.', requestId);
   }
+  return {
+    ...(maxTurns !== undefined && { max_turns: maxTurns }),
+    ...(typeof body.model_id === 'string' && { model_id: body.model_id }),
+  };
+}
+
+/**
+ * Whether a new task may run on the ``model_id`` it asks for: one of the models the
+ * stack grants (``GRANTED_MODEL_IDS``), for a repo on the platform's runtime. A repo
+ * on its own AgentCore runtime (Blueprint ``runtime_arn``) runs under that runtime's
+ * role, which this stack's grants do not cover, so its model is its Blueprint's.
+ *
+ * Runs after the idempotency replay: a retry of an accepted request returns its
+ * task even once the model's grant is withdrawn.
+ * @returns the 400 to answer, or undefined when the model may be used (or none was asked for).
+ */
+async function checkTaskModel(body: CreateTaskRequest, requestId: string): Promise<APIGatewayProxyResult | undefined> {
+  if (body.model_id === undefined || body.model_id === null) return undefined;
   const granted = (process.env.GRANTED_MODEL_IDS ?? '').split(',').filter(Boolean);
-  const modelId = validateTaskModelId(body.model_id, granted);
-  if (modelId === null) {
+  if (validateTaskModelId(body.model_id, granted) === null) {
     return errorResponse(400, ErrorCode.VALIDATION_ERROR,
       `Invalid model_id. Must be one of this deployment's models: ${granted.join(', ') || 'none'}.`, requestId);
   }
-  return {
-    ...(maxTurns !== undefined && { max_turns: maxTurns }),
-    ...(modelId !== undefined && { model_id: modelId }),
-  };
+  const runtimeArn = body.repo ? (await lookupRepo(body.repo)).config?.runtime_arn : undefined;
+  if (runtimeArn) {
+    return errorResponse(400, ErrorCode.VALIDATION_ERROR,
+      `Repository '${body.repo}' runs on its own AgentCore runtime, which may not be allowed other models. `
+        + 'Set its model in its Blueprint instead of model_id.', requestId);
+  }
+  return undefined;
 }
 
 /**

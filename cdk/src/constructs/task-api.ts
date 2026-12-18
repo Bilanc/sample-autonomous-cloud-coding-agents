@@ -31,6 +31,7 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as wafv2 from 'aws-cdk-lib/aws-wafv2';
 import { NagSuppressions } from 'cdk-nag';
 import { Construct } from 'constructs';
+import { inferenceProfileId, resolveBedrockGeoRegion, resolveBedrockModelIds } from './bedrock-models';
 import { CEDAR_WASM_MIN_LAMBDA_MEMORY_MB } from './cedar-wasm-layer';
 
 /** Default task-record retention used for TTL computation (days). */
@@ -727,7 +728,13 @@ export class TaskApi extends Construct {
     };
 
     // --- Lambda handlers ---
-    const createTaskEnv: Record<string, string> = { ...commonEnv };
+    const createTaskEnv: Record<string, string> = {
+      ...commonEnv,
+      // The models a task may ask for (``model_id``), as Bedrock invokes them.
+      GRANTED_MODEL_IDS: resolveBedrockModelIds(this.node)
+        .map((modelId) => inferenceProfileId(resolveBedrockGeoRegion(this.node), modelId))
+        .join(','),
+    };
     if (props.repoTable) {
       createTaskEnv.REPO_TABLE_NAME = props.repoTable.tableName;
     }

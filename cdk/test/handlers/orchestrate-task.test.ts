@@ -921,6 +921,18 @@ describe('loadBlueprintConfig', () => {
     expect(config.poll_interval_ms).toBe(15000);
   });
 
+  test("prefers the task's own model over the repo's", async () => {
+    mockLoadRepoConfig.mockResolvedValueOnce({
+      repo: 'org/repo',
+      status: 'active',
+      onboarded_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-01T00:00:00Z',
+      model_id: 'global.anthropic.claude-sonnet-4-6',
+    });
+    const config = await loadBlueprintConfig({ ...baseTask, model_id: 'global.anthropic.claude-opus-5-5' } as any);
+    expect(config.model_id).toBe('global.anthropic.claude-opus-5-5');
+  });
+
   test('uses per-repo github_token_secret_arn when available', async () => {
     mockLoadRepoConfig.mockResolvedValueOnce({
       repo: 'org/repo',

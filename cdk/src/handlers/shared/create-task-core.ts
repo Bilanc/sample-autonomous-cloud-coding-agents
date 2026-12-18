@@ -61,7 +61,11 @@ import {
   toTaskDetail,
 } from './types';
 import { makeClient, makeDocClient } from './ua';
-import { computeTtlEpoch, hasTaskSpec, isValidIdempotencyKey, isValidRepo, isValidTaskDescriptionLength, MAX_ATTACHMENT_SIZE_BYTES, MAX_TASK_DESCRIPTION_LENGTH, MAX_TOTAL_ATTACHMENT_SIZE_BYTES, validateAttachments, validateMaxBudgetUsd, validateMaxTurns, validatePrNumber } from './validation';
+import {
+  computeTtlEpoch, hasTaskSpec, isValidIdempotencyKey, isValidRepo, isValidTaskDescriptionLength, MAX_ATTACHMENT_SIZE_BYTES,
+  MAX_TASK_DESCRIPTION_LENGTH, MAX_TOTAL_ATTACHMENT_SIZE_BYTES, validateAttachments, validateMaxBudgetUsd, validateMaxTurns,
+  validatePrNumber, validateTaskModelId,
+} from './validation';
 import { disallowedWorkflowModel, getWorkflowDescriptor, isValidWorkflowRef, resolveWorkflowRef, resolveWorkflowRefError } from './workflows';
 
 /**
@@ -286,14 +290,9 @@ export async function createTaskCore(
     return errorResponse(400, ErrorCode.VALIDATION_ERROR, `task_description exceeds maximum length of ${MAX_TASK_DESCRIPTION_LENGTH} characters.`, requestId);
   }
 
-  const maxTurnsResult = validateMaxTurns(body.max_turns);
-  if (maxTurnsResult === null) {
-    return errorResponse(400, ErrorCode.VALIDATION_ERROR, 'Invalid max_turns. Must be an integer between 1 and 500.', requestId);
-  }
-  // Store only user-explicit max_turns on the task record (undefined when not specified).
-  // The effective value is computed at orchestration time using the 3-tier override:
-  // platform default < per-repo Blueprint config < per-task user override.
-  const userMaxTurns = maxTurnsResult;
+  // Per-task overrides of the repo's settings: max_turns and model_id.
+  const overrides = taskOverrides(body, requestId);
+  if ('statusCode' in overrides) return overrides;
 
   const maxBudgetResult = validateMaxBudgetUsd(body.max_budget_usd);
   if (maxBudgetResult === null) {
@@ -781,7 +780,7 @@ export async function createTaskCore(
     ...(prNumberResult !== undefined && { pr_number: prNumberResult }),
     ...(body.task_description !== undefined && { task_description: body.task_description }),
     branch_name: branchName,
-    ...(userMaxTurns !== undefined && { max_turns: userMaxTurns }),
+    ...overrides,
     ...(userMaxBudgetUsd !== undefined && { max_budget_usd: userMaxBudgetUsd }),
     ...(userTrace && { trace: true }),
     ...(context.idempotencyKey && { idempotency_key: context.idempotencyKey }),
@@ -943,6 +942,35 @@ export async function createTaskCore(
   }
 
   return successResponse(201, toTaskDetail(taskRecord), requestId);
+}
+
+/**
+ * The per-task overrides of the repo's (Blueprint) settings, as task-record fields
+ * (absent when not asked for), or the 400 for an invalid one.
+ *
+ * - ``max_turns``: only a user-explicit value is stored; the effective value is
+ *   computed at orchestration time (platform default < Blueprint < this).
+ * - ``model_id``: one of the models the stack grants (``GRANTED_MODEL_IDS``), over
+ *   the repo's model for this task only.
+ */
+function taskOverrides(
+  body: CreateTaskRequest,
+  requestId: string,
+): { max_turns?: number; model_id?: string } | APIGatewayProxyResult {
+  const maxTurns = validateMaxTurns(body.max_turns);
+  if (maxTurns === null) {
+    return errorResponse(400, ErrorCode.VALIDATION_ERROR, 'Invalid max_turns. Must be an integer between 1 and 500.', requestId);
+  }
+  const granted = (process.env.GRANTED_MODEL_IDS ?? '').split(',').filter(Boolean);
+  const modelId = validateTaskModelId(body.model_id, granted);
+  if (modelId === null) {
+    return errorResponse(400, ErrorCode.VALIDATION_ERROR,
+      `Invalid model_id. Must be one of this deployment's models: ${granted.join(', ') || 'none'}.`, requestId);
+  }
+  return {
+    ...(maxTurns !== undefined && { max_turns: maxTurns }),
+    ...(modelId !== undefined && { model_id: modelId }),
+  };
 }
 
 /**

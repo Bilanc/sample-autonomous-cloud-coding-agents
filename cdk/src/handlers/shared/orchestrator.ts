@@ -419,7 +419,8 @@ export async function loadBlueprintConfig(task: TaskRecord): Promise<BlueprintCo
   return {
     compute_type: resolveRepositoryBackend(repoConfig?.compute_type, process.env.DEPLOYED_COMPUTE_TYPE),
     runtime_arn: repoConfig?.runtime_arn ?? RUNTIME_ARN,
-    model_id: repoConfig?.model_id,
+    // The task's own model, when it asked for one, over its repo's.
+    model_id: task.model_id ?? repoConfig?.model_id,
     max_turns: repoConfig?.max_turns,
     max_budget_usd: repoConfig?.max_budget_usd,
     memory_token_budget: repoConfig?.memory_token_budget,

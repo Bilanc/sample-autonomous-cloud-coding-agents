@@ -791,6 +791,48 @@ describe('createTaskCore', () => {
     expect(result.statusCode).toBe(201);
   });
 
+  describe('model_id', () => {
+    const granted = 'global.anthropic.claude-sonnet-4-6,global.anthropic.claude-opus-5-5';
+    afterEach(() => {
+      delete process.env.GRANTED_MODEL_IDS;
+    });
+
+    test('stores a granted model on the task', async () => {
+      process.env.GRANTED_MODEL_IDS = granted;
+      const result = await createTaskCore(
+        { repo: 'org/repo', task_description: 'Fix the bug', model_id: 'global.anthropic.claude-opus-5-5' },
+        makeContext(),
+        'req-1',
+      );
+      expect(result.statusCode).toBe(201);
+      expect(JSON.parse(result.body).data.model_id).toBe('global.anthropic.claude-opus-5-5');
+    });
+
+    test('is null when not asked for (the repo\'s model applies)', async () => {
+      process.env.GRANTED_MODEL_IDS = granted;
+      const result = await createTaskCore(
+        { repo: 'org/repo', task_description: 'Fix the bug' },
+        makeContext(),
+        'req-1',
+      );
+      expect(result.statusCode).toBe(201);
+      expect(JSON.parse(result.body).data.model_id).toBeNull();
+    });
+
+    test('returns 400 for a model the stack does not grant, naming the ones it does', async () => {
+      process.env.GRANTED_MODEL_IDS = granted;
+      const result = await createTaskCore(
+        { repo: 'org/repo', task_description: 'Fix it', model_id: 'global.anthropic.claude-haiku-4-5' },
+        makeContext(),
+        'req-1',
+      );
+      expect(result.statusCode).toBe(400);
+      const message = JSON.parse(result.body).error.message;
+      expect(message).toContain('model_id');
+      expect(message).toContain('global.anthropic.claude-sonnet-4-6');
+    });
+  });
+
   test('omits max_turns from record when not specified (computed at orchestration time)', async () => {
     const result = await createTaskCore(
       { repo: 'org/repo', task_description: 'Fix the bug' },

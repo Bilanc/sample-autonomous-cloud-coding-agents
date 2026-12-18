@@ -97,6 +97,11 @@ const allOf = (statements: object[]) => statements.length === 1 ? statements[0] 
 /**
  * Properties for TaskApi construct.
  */
+/** ``DEPLOYED_COMPUTE_TYPE``, as the orchestrator gets it, when the stack says which backends it deploys. */
+function deployedComputeEnv(types: string[] | undefined): Record<string, string> {
+  return types ? { DEPLOYED_COMPUTE_TYPE: types.join(',') } : {};
+}
+
 export interface TaskApiProps {
   /**
    * The DynamoDB task table.
@@ -166,6 +171,13 @@ export interface TaskApiProps {
    * async-invokes the orchestrator after writing the task record.
    */
   readonly orchestratorFunctionArn?: string;
+
+  /**
+   * The compute backends the stack deploys, as the orchestrator gets them. The
+   * create-task handler resolves a repo's backend with them, so it checks a task's
+   * model against the runtime the task will run on.
+   */
+  readonly deployedComputeTypes?: string[];
 
   /**
    * Maximum concurrent tasks per user (#441). Threaded to the get-task
@@ -734,6 +746,7 @@ export class TaskApi extends Construct {
       GRANTED_MODEL_IDS: resolveBedrockModelIds(this.node)
         .map((modelId) => inferenceProfileId(resolveBedrockGeoRegion(this.node), modelId))
         .join(','),
+      ...deployedComputeEnv(props.deployedComputeTypes),
     };
     if (props.repoTable) {
       createTaskEnv.REPO_TABLE_NAME = props.repoTable.tableName;

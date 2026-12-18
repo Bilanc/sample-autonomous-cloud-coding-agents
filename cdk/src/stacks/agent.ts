@@ -682,6 +682,7 @@ export class AgentStack extends Stack {
       webhookTable: webhookTable.table,
       apiKeyTable: apiKeyTable.table,
       orchestratorFunctionArn: lazyOrchestratorArn,
+      deployedComputeTypes: computeTypes,
       guardrailId: inputGuardrail.guardrailId,
       guardrailVersion: inputGuardrailVersion,
       ...(agentCoreEnabled && { agentCoreStopSessionRuntimeArn: lazyRuntimeArn }),

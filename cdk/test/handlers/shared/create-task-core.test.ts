@@ -835,6 +835,30 @@ describe('createTaskCore', () => {
       expect(mockLambdaSend).not.toHaveBeenCalled();
     });
 
+    test('accepts a model for a repo moved to ECS that still carries its old runtime ARN', async () => {
+      process.env.GRANTED_MODEL_IDS = granted;
+      process.env.DEPLOYED_COMPUTE_TYPE = 'agentcore,ecs';
+      try {
+        mockLookupRepo.mockResolvedValue({
+          onboarded: true,
+          config: {
+            repo: 'org/repo',
+            status: 'active',
+            compute_type: 'ecs',
+            runtime_arn: 'arn:aws:bedrock-agentcore:us-east-1:123:runtime/custom',
+          },
+        });
+        const result = await createTaskCore(
+          { repo: 'org/repo', task_description: 'Fix it', model_id: 'global.anthropic.claude-opus-5-5' },
+          makeContext(),
+          'req-1',
+        );
+        expect(result.statusCode).toBe(201);
+      } finally {
+        delete process.env.DEPLOYED_COMPUTE_TYPE;
+      }
+    });
+
     test('a replay returns its task even once the model it asked for is no longer granted', async () => {
       process.env.GRANTED_MODEL_IDS = 'global.anthropic.claude-sonnet-4-6';
       const existingItem = {

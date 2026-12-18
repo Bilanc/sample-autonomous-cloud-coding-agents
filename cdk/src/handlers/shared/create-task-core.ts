@@ -33,6 +33,7 @@ import { TaskStatus } from '../../constructs/task-status';
 import { isDegeneratePattern, parseApprovalScope } from './approval-scope';
 import { screenImage, screenTextFile, AttachmentScreeningError, type ScreeningConfig } from './attachment-screening';
 import { checkBudgetAdmission } from './budgets';
+import { resolveRepositoryBackend } from './compute-backend';
 import { generateBranchName } from './gateway';
 import { estimateImageTokensFromBuffer } from './image-tokens';
 import { logger } from './logger';
@@ -975,8 +976,10 @@ function taskOverrides(
 /**
  * Whether a new task may run on the ``model_id`` it asks for: one of the models the
  * stack grants (``GRANTED_MODEL_IDS``), for a repo on the platform's runtime. A repo
- * on its own AgentCore runtime (Blueprint ``runtime_arn``) runs under that runtime's
- * role, which this stack's grants do not cover, so its model is its Blueprint's.
+ * that runs on AgentCore with its own runtime (Blueprint ``runtime_arn``) runs under
+ * that runtime's role, which this stack's grants do not cover, so its model is its
+ * Blueprint's. A ``runtime_arn`` left on a repo since moved to ECS or MicroVM is not
+ * used, so it does not count: the backend is resolved as the orchestrator does.
  *
  * Runs after the idempotency replay: a retry of an accepted request returns its
  * task even once the model's grant is withdrawn.
@@ -989,13 +992,25 @@ async function checkTaskModel(body: CreateTaskRequest, requestId: string): Promi
     return errorResponse(400, ErrorCode.VALIDATION_ERROR,
       `Invalid model_id. Must be one of this deployment's models: ${granted.join(', ') || 'none'}.`, requestId);
   }
-  const runtimeArn = body.repo ? (await lookupRepo(body.repo)).config?.runtime_arn : undefined;
-  if (runtimeArn) {
+  const config = body.repo ? (await lookupRepo(body.repo)).config : null;
+  if (config?.runtime_arn && runsOnAgentCore(config.compute_type)) {
     return errorResponse(400, ErrorCode.VALIDATION_ERROR,
       `Repository '${body.repo}' runs on its own AgentCore runtime, which may not be allowed other models. `
         + 'Set its model in its Blueprint instead of model_id.', requestId);
   }
   return undefined;
+}
+
+/**
+ * Whether a repo's tasks run on AgentCore, as the orchestrator resolves it. A repo
+ * whose backend this stack does not deploy is left for the orchestrator to refuse.
+ */
+function runsOnAgentCore(computeType: unknown): boolean {
+  try {
+    return resolveRepositoryBackend(computeType, process.env.DEPLOYED_COMPUTE_TYPE) === 'agentcore';
+  } catch {
+    return false;
+  }
 }
 
 /**

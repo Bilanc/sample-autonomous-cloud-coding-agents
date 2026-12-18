@@ -214,13 +214,8 @@ def reset_blocker_reason() -> None:
     _LAST_BLOCKER_REASON = None
 
 
-# Latch of the stuck-guard's "why it's spinning" summary, refreshed with every
-# tool result. Read by the pipeline's terminal path so a max_turns
-# failure can say WHY it capped ("Exceeded max turns — spinning on failing tool
-# calls: git push → invalid credentials") vs. a task that genuinely used its
-# turns. Process-lifetime (one task), last-writer-wins (the most recent window
-# is the most relevant to the cap). Distinct from the blocker latch: this is a
-# SOFT diagnostic (advisory), not a canonical BLOCKED[…] terminal reason.
+# The pipeline appends this diagnostic to turn-limit errors. Successful
+# calls clear it as the repeated failures drop out of the window.
 _LAST_STUCK_SUMMARY: str | None = None
 
 
@@ -1384,7 +1379,7 @@ def _try_progress(progress: Any, method_name: str, /, **kwargs: Any) -> None:
 
     Progress is best-effort observability; a throttled DDB write must not
     break the approval flow, and a milestone that cannot be written must not
-    hold back the nudge, the denial or the advisory that it reports.
+    hold back the nudge or denial that it reports.
     ``progress`` may be ``None`` (a hook that runs without a writer): it has
     no such method, so the event is skipped with a DEBUG line.
 
@@ -1446,10 +1441,7 @@ async def post_tool_use_hook(
     ``egress_denied`` blocker event — best-effort observability, never
     alters the screening decision.
 
-    When a ``stuck_guard`` is supplied, every tool result is recorded, and
-    its one-time advisory about a repeating failing command (a spin loop) is
-    returned as ``additionalContext``. Best-effort; it never alters the
-    screening outcome.
+    Record each result for the turn-limit summary when a guard is supplied.
     """
     _PASS_THROUGH: dict = {"hookSpecificOutput": {"hookEventName": "PostToolUse"}}
 
@@ -1466,7 +1458,7 @@ async def post_tool_use_hook(
     tool_response = hook_input["tool_response"]
     output: dict = {"hookEventName": "PostToolUse"}
 
-    steer = _observe_tool_result(
+    _observe_tool_result(
         tool_name,
         hook_input.get("tool_input"),
         tool_response,
@@ -1476,8 +1468,6 @@ async def post_tool_use_hook(
         # a failure behind its exit status (``yarn build | tail``).
         failed=None if tool_name == "Bash" else False,
     )
-    if steer:
-        output["additionalContext"] = steer
 
     findings: list[str] = []
     marker = "[Output redacted: screening error — fail-closed]"
@@ -1533,28 +1523,20 @@ async def post_tool_use_failure_hook(
     for Bash, a command that exits non-zero, unless the CLI reads that status
     as an answer (1 from ``grep`` without a match) — with the text of the
     failure under ``error``. A blocked host and a repeating failing command
-    show up here. Returns the stuck guard's advisory as ``additionalContext``
-    when there is one, else an empty answer.
+    show up here.
     """
     if not isinstance(hook_input, dict):
         log("WARN", "PostToolUseFailure hook received non-dict input — ignoring")
         return {}
 
-    steer = _observe_tool_result(
+    _observe_tool_result(
         hook_input.get("tool_name", "unknown"),
         hook_input.get("tool_input"),
         str(hook_input.get("error", "")),
         progress=progress,
         stuck_guard=stuck_guard,
     )
-    if not steer:
-        return {}
-    return {
-        "hookSpecificOutput": {
-            "hookEventName": "PostToolUseFailure",
-            "additionalContext": steer,
-        }
-    }
+    return {}
 
 
 def _observe_tool_result(
@@ -1565,7 +1547,7 @@ def _observe_tool_result(
     progress: Any,
     stuck_guard: StuckGuard | None,
     failed: bool | None = None,
-) -> str | None:
+) -> None:
     """Show one tool result to the egress detector and the stuck guard.
 
     *response* is the response of a call that completed (PostToolUse) or the
@@ -1575,10 +1557,6 @@ def _observe_tool_result(
     From a call known not to have failed (``False``) the detector latches no
     host; with ``None`` the guard reads the response for the signs of a
     failure.
-
-    Returns the stuck guard's advisory when this result completes a spin, for
-    the caller to hand to the model as ``additionalContext`` with the result:
-    an agent that keeps calling tools never reaches the Stop hook.
     """
     global _LAST_STUCK_SUMMARY
 
@@ -1631,45 +1609,18 @@ def _observe_tool_result(
         )
 
     if stuck_guard is None:
-        return None
-    # Feed the stuck-guard and ask it at once (best-effort — a tracking error
-    # must never block the caller).
-    action = None
+        return
     try:
-        # The guard quotes the command and the output of a failing call, each
-        # cut to a preview: in its advisory, in the summary for a turn-limit
-        # error, and through them in the stuck_steer milestone and a log line.
-        # They are screened here, while a credential in them is still whole:
-        # each string by itself, before the response becomes one text. In that
-        # text a line break of the output is a backslash and an "n", which the
-        # scanner reads as part of the word or of the URL beside it.
-        # The guard never reads the output of a call that it is told completed.
+        # Screen each string before joining lines or truncating previews.
+        # Otherwise the summary could expose part of a credential.
         stuck_guard.record_tool_result(
-            tool_name,
             _map_strings(tool_input, _screened),
             text if failed is False else str(_map_strings(response, _screened)),
             failed,
         )
-        action = stuck_guard.evaluate()
-        # Refresh the "why it's spinning" latch with every result. When the
-        # trailing window is failure-dominated this is a one-liner; otherwise
-        # None (which clears the latch — a task that recovered isn't "stuck").
-        # Read by the terminal path so a later max_turns cap explains itself.
         _LAST_STUCK_SUMMARY = stuck_guard.recent_failure_summary()
     except Exception as exc:
         log("WARN", f"stuck-guard raised (ignored): {type(exc).__name__}: {exc}")
-    if action is None or action.kind != "steer":
-        return None
-    _try_progress(
-        progress,
-        "write_agent_milestone",
-        milestone="stuck_steer",
-        details=action.message[:_NUDGE_PREVIEW_LEN],
-    )
-    # Screened as one text here: the guard was handed the strings of the input
-    # screened one by one.
-    log("NUDGE", f"stuck-guard STEER injected: {_screened(action.signature)}")
-    return action.message
 
 
 # Strings that the output schema of a built-in tool fixes to one of a few
@@ -2110,9 +2061,7 @@ def build_hook_matchers(
         SyncHookJSONOutput,
     )
 
-    # One stuck-guard per task (== per build_hook_matchers call). The
-    # PostToolUse and PostToolUseFailure closures feed it every tool result and
-    # hand its advisory about a repeating failing command to the model.
+    # Both tool hooks contribute to the same per-task turn-limit summary.
     _stuck_guard = StuckGuard()
     # Retain the controller even after registry removal. A late callback must
     # see its CLOSED barrier, not fall back to the non-MicroVM path.

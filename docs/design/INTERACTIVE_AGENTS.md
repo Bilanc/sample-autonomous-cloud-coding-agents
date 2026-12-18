@@ -657,7 +657,7 @@ FanOutConsumer routes events per-channel with sensible defaults shipping in v1.
 
 The between-turns hook emits a `nudge_acknowledged` milestone to `ProgressWriter` **before** returning `decision: "block"` with the nudge text. One turn burned (same as today); acknowledgment visible immediately.
 
-*Why:* The Claude Agent SDK does not expose a mechanism to append to system context mid-conversation. The `HookEvent` enum is fixed; `ClaudeAgentOptions.system_prompt` is construction-time only. `hookSpecificOutput.additionalContext` was recorded here as user-visible-only; with the pinned SDK a `PostToolUse` or `PostToolUseFailure` hook can hand text to the model through it, attached to the tool result (Appendix A.2). The stuck guard uses that; a nudge still arrives through the Stop hook. One-turn-per-nudge is the cost of that path; we surface it honestly rather than pretending it's free.
+*Why:* The Claude Agent SDK does not expose a mechanism to append to system context mid-conversation. The `HookEvent` enum is fixed; `ClaudeAgentOptions.system_prompt` is construction-time only. `hookSpecificOutput.additionalContext` was recorded here as user-visible-only; with the pinned SDK a `PostToolUse` or `PostToolUseFailure` hook can hand text to the model through it, attached to the tool result (Appendix A.2). Operator nudges still arrive through the Stop hook. One-turn-per-nudge is the cost of that path; we surface it honestly rather than pretending it's free.
 
 ### AD-6. `bgagent status` is deterministic; `bgagent ask` is the agent
 
@@ -797,7 +797,7 @@ This is the mechanism that nudges and deny-with-steering use to inject agent-vis
 - Every nudge, ask, and deny-with-steering burns one turn from `max_turns`.
 - No "append to system prompt mid-run" primitive exists. `ClaudeAgentOptions.system_prompt` is set at construction.
 
-A hook that runs after a tool call can hand text to the model as well. With the pinned SDK (0.2.179, CLI 2.1.319), `hookSpecificOutput.additionalContext` returned by a `PostToolUse` or `PostToolUseFailure` hook reaches the model: the CLI sends it with the tool result, in the same request, as a system reminder, so it burns no turn. The stuck guard's advisory about a failing command that the agent keeps repeating is delivered this way (`_observe_tool_result` in `agent/src/hooks.py`), because an agent that keeps calling tools never reaches the Stop hook. This appendix used to say that such text does not reach the model's context (GitHub issues `claude-code#18427`, `claude-code#19643`); that does not hold for the pinned version.
+A hook that runs after a tool call can hand text to the model as well. With the pinned SDK (0.2.179, CLI 2.1.319), `hookSpecificOutput.additionalContext` returned by a `PostToolUse` or `PostToolUseFailure` hook reaches the model: the CLI sends it with the tool result, in the same request, as a system reminder, so it burns no turn. The stuck guard records repeated failures for the turn-limit error summary without sending advice to the model. This appendix used to say that such text does not reach the model's context (GitHub issues `claude-code#18427`, `claude-code#19643`); that does not hold for the pinned version.
 
 ### A.3 Mid-run cancellation
 

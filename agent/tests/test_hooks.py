@@ -1448,29 +1448,23 @@ class TestPostToolUseFailure:
         blocked = [c[1] for c in progress.calls if c[0] == "write_agent_blocked"]
         assert [b["resource"] for b in blocked] == ["docs.example.com"]
 
-    def test_third_identical_failure_returns_the_steer_to_the_model(self, progress):
-        callback = self._callback(progress)
-        event = _failed_bash("mise //cdk:test", self.OOM)
-        results = [_run(callback(event, "tu-1", {})) for _ in range(3)]
-        assert results[:2] == [{}, {}]
-        output = results[2]["hookSpecificOutput"]
-        assert output["hookEventName"] == "PostToolUseFailure"
-        assert "STOP retrying" in output["additionalContext"]
-        assert "mise //cdk:test" in output["additionalContext"]
-        milestones = [c[1]["milestone"] for c in progress.calls if c[0] == "write_agent_milestone"]
-        assert milestones == ["stuck_steer"]
-        # One advisory per repeated command: the fourth failure adds nothing.
-        assert _run(callback(event, "tu-1", {})) == {}
-
-    def test_max_turns_summary_is_latched_without_a_stop_hook(self):
-        # An agent that keeps calling tools never reaches the Stop hook, and
-        # the CLI runs none when it cuts the run off at max_turns.
+    @pytest.mark.parametrize(
+        "vary_command", [False, True], ids=["same-command", "different-commands"]
+    )
+    def test_repeated_failures_only_update_the_turn_limit_summary(self, progress, vary_command):
         from stuck_guard import WINDOW
 
-        callback = self._callback()
-        for _ in range(WINDOW):
-            _run(callback(_failed_bash("mise //cdk:test", self.OOM), "tu-1", {}))
-        assert "last tool calls repeated: `mise //cdk:test`" in (last_stuck_summary() or "")
+        # Given the same error from one command or several variants
+        callback = self._callback(progress)
+        commands = [f"build target-{i}" if vary_command else "build" for i in range(WINDOW)]
+
+        # When the CLI reports each failure
+        results = [_run(callback(_failed_bash(cmd, self.OOM), "tu-1", {})) for cmd in commands]
+
+        # Then the operator gets a diagnostic without sending retry advice to Claude
+        assert all(result == {} for result in results)
+        assert "write_agent_milestone" not in progress.milestones()
+        assert f"last tool calls repeated: `{commands[-1]}`" in (last_stuck_summary() or "")
 
     def test_max_turns_summary_is_screened_like_tool_output(self):
         # The summary quotes the repeated command and its output, and the
@@ -1562,48 +1556,6 @@ class TestPostToolUseFailure:
                 summary = self._summary_after_repeating("deploy.sh", "Exit code 1\n" + text)
             assert summary.startswith("last tool calls repeated: `")
             assert not _pieces_in(value, summary), f"cut position {position}: {summary!r}"
-
-    def test_the_advisory_its_milestone_and_its_log_line_quote_the_screened_command(
-        self, progress, capfd
-    ):
-        # The advisory quotes 80 characters of the command, the stuck_steer
-        # milestone 60 of the advisory, and the log line the whole command in
-        # lower case. The cut of the first falls inside the password here.
-        command = (
-            "cd /workspace/repo/services/api && "
-            f"psql postgresql://app_user:{_URL_VALUE}@db.internal:5432/app"
-        )
-        callback = self._callback(progress)
-        event = _failed_bash(command, "Exit code 2\npsql: error: the server closed the connection")
-        results = [_run(callback(event, "tu-1", {})) for _ in range(3)]
-        advisory = results[2]["hookSpecificOutput"]["additionalContext"]
-        assert "You have run `cd /workspace/repo/services/api && psql [REDACTED-" in advisory
-        assert not _pieces_in(_URL_VALUE, advisory)
-        milestones = [c[1] for c in progress.calls if c[0] == "write_agent_milestone"]
-        assert [m["milestone"] for m in milestones] == ["stuck_steer"]
-        assert not _pieces_in(_URL_VALUE, milestones[0]["details"])
-        logged = capfd.readouterr().out
-        assert "stuck-guard STEER injected: Bash|cd /workspace/repo/services/api" in logged
-        assert not _pieces_in(_URL_VALUE.lower(), logged.lower())
-
-    def test_the_log_line_of_the_advisory_is_screened_as_one_text(self, capfd):
-        # The log line names the call by the guard's signature. For a tool
-        # without a command or a file path that is its whole input.
-        value = _LETTERS + "0123"
-        event = {
-            "hook_event_name": "PostToolUseFailure",
-            "tool_name": "mcp__deploy__run",
-            "tool_input": {"aws_secret_access_key": value, "stage": "prod"},
-            "tool_use_id": "tu-1",
-            "error": "fatal: the deployment was refused",
-            "is_interrupt": False,
-        }
-        callback = self._callback()
-        results = [_run(callback(event, "tu-1", {})) for _ in range(3)]
-        assert "STOP retrying" in results[2]["hookSpecificOutput"]["additionalContext"]
-        logged = capfd.readouterr().out
-        assert "stuck-guard STEER injected: mcp__deploy__run|" in logged
-        assert not _pieces_in(value.lower(), logged.lower())
 
     def test_max_turns_summary_is_screened_again_when_it_is_read(self, monkeypatch):
         # Whatever writes the latch: nothing leaves it unscreened.
@@ -3709,57 +3661,49 @@ class TestRemainingMaxlifetime:
 
 
 class TestStuckGuardHookIntegration:
-    """The tool hooks feed the guard and hand its advisory to the model."""
+    def test_passing_tests_with_tracebacks_do_not_prompt_claude_to_stop(self, progress):
+        from stuck_guard import WINDOW, StuckGuard
 
-    def test_post_tool_use_returns_the_steer_with_the_third_identical_failure(self, progress):
-        # A failure that does reach PostToolUse: the pipeline's exit status is
-        # that of ``tail``. The advisory has to come back with the tool result:
-        # an agent that keeps calling tools never reaches the Stop hook.
-        from stuck_guard import STEER_THRESHOLD, StuckGuard
-
+        # Given a passing test that prints an expected traceback
         guard = StuckGuard()
         hook_input = {
             "hook_event_name": "PostToolUse",
             "tool_name": "Bash",
-            "tool_input": {"command": "yarn build 2>&1 | tail -5"},
+            "tool_input": {"command": "pytest -s"},
             "tool_response": {
-                "stdout": "bash: line 1: yarn: command not found",
+                "stdout": "Traceback (most recent call last)\n1 passed",
                 "stderr": "",
-                "interrupted": False,
             },
         }
+
+        # When the same test runs repeatedly
         outputs = [
             _run(post_tool_use_hook(hook_input, "t", {}, stuck_guard=guard, progress=progress))[
                 "hookSpecificOutput"
             ]
-            for _ in range(STEER_THRESHOLD)
+            for _ in range(WINDOW)
         ]
-        assert [("additionalContext" in output) for output in outputs] == [False, False, True]
-        assert "STOP retrying" in outputs[-1]["additionalContext"]
-        assert "yarn build 2>&1 | tail -5" in outputs[-1]["additionalContext"]
-        assert "write_agent_milestone" in progress.milestones()
-        # The guard has given its one advisory for this command.
-        assert guard.evaluate().kind == "none"
 
-    def test_post_tool_use_returns_steer_and_redaction_together(self):
-        from stuck_guard import STEER_THRESHOLD, StuckGuard
+        # Then none of the results includes advice or reports a warning to the operator
+        assert all("additionalContext" not in output for output in outputs)
+        assert "write_agent_milestone" not in progress.milestones()
 
+    def test_post_tool_use_still_redacts_repeated_errors(self):
+        from stuck_guard import WINDOW, StuckGuard
+
+        # Given a command that prints a credential in its error
         guard = StuckGuard()
-        hook_input = {
-            "hook_event_name": "PostToolUse",
-            "tool_name": "Bash",
-            "tool_input": {"command": "deploy.sh || true"},
-            "tool_response": {"stdout": "fatal: bad key AKIAIOSFODNN7EXAMPLE", "stderr": ""},
-        }
-        for _ in range(STEER_THRESHOLD):
-            output = _run(post_tool_use_hook(hook_input, "t", {}, stuck_guard=guard))[
-                "hookSpecificOutput"
-            ]
-        assert "STOP retrying" in output["additionalContext"]
-        assert output["updatedToolOutput"] == {
-            "stdout": "fatal: bad key [REDACTED-AWS_KEY]",
-            "stderr": "",
-        }
+        hook_input = self._completed_bash("fatal: bad key AKIAIOSFODNN7EXAMPLE")
+
+        # When the same error repeats
+        outputs = [
+            _run(post_tool_use_hook(hook_input, "t", {}, stuck_guard=guard))["hookSpecificOutput"]
+            for _ in range(WINDOW)
+        ]
+
+        # Then the secret is redacted on every call
+        for output in outputs:
+            assert output["updatedToolOutput"]["stdout"] == "fatal: bad key [REDACTED-AWS_KEY]"
 
     def _completed_bash(self, stdout: str) -> dict:
         """A command whose exit status is that of ``tail``, as the CLI reports it."""
@@ -3771,23 +3715,23 @@ class TestStuckGuardHookIntegration:
         }
 
     def test_a_failure_shown_on_the_line_after_a_url_with_a_password_still_counts(self):
-        # The guard reads the response of a completed Bash call as one text, in
-        # which a line break is a backslash and an "n". Screened in that form,
-        # the marker for the URL takes the start of the next line with it, and
-        # with it the word that shows the failure. The strings of the response
-        # are screened one by one, before they become that text.
-        from stuck_guard import STEER_THRESHOLD, StuckGuard
+        from stuck_guard import WINDOW, StuckGuard
 
+        # Given a failure marker immediately after a password in a URL
         guard = StuckGuard()
         hook_input = self._completed_bash(
             f"Fetching https://ci:{_URL_VALUE}@nexus.internal/repository/npm/left-pad.tgz\n"
             "fatal: unable to reach the registry\n"
         )
-        outputs = [
-            _run(post_tool_use_hook(hook_input, "t", {}, stuck_guard=guard))["hookSpecificOutput"]
-            for _ in range(STEER_THRESHOLD)
-        ]
-        assert [("additionalContext" in output) for output in outputs] == [False, False, True]
+
+        # When the hook screens the repeated output
+        for _ in range(WINDOW):
+            _run(post_tool_use_hook(hook_input, "t", {}, stuck_guard=guard))
+
+        # Then the summary keeps the error without the password
+        summary = last_stuck_summary() or ""
+        assert "fatal: unable to reach the registry" in summary
+        assert not _pieces_in(_URL_VALUE, summary)
 
     def test_max_turns_summary_of_a_completed_command_holds_no_token_from_a_line_start(self):
         # The same text again: a token that begins a line of the output stands
@@ -3827,12 +3771,9 @@ class TestStuckGuardHookIntegration:
         assert last_stuck_summary() is None
 
     def test_a_completed_call_of_another_tool_than_bash_is_no_failure(self):
-        # A build script that holds "exit 1", read three times in a task. The
-        # call completed, whatever the text it returned says; only a Bash
-        # command can hide a failure behind its exit status. The advisory
-        # arrives in the middle of the work and tells the model to stop.
-        from stuck_guard import STEER_THRESHOLD, WINDOW, StuckGuard
+        from stuck_guard import WINDOW, StuckGuard
 
+        # Given a script that contains a failing exit code
         guard = StuckGuard()
         script = (
             "#!/bin/bash\nif ! command -v yarn; then\n  echo missing\n  exit 1\nfi\nyarn build\n"
@@ -3852,11 +3793,12 @@ class TestStuckGuardHookIntegration:
                 },
             },
         }
-        outputs = [
-            _run(post_tool_use_hook(hook_input, "t", {}, stuck_guard=guard))["hookSpecificOutput"]
-            for _ in range(max(STEER_THRESHOLD, WINDOW))
-        ]
-        assert all("additionalContext" not in output for output in outputs)
+
+        # When the agent successfully reads the file several times
+        for _ in range(WINDOW):
+            _run(post_tool_use_hook(hook_input, "t", {}, stuck_guard=guard))
+
+        # Then the script contents do not count as failed tool calls
         assert last_stuck_summary() is None
 
     def test_post_tool_use_record_error_never_blocks_screening(self):

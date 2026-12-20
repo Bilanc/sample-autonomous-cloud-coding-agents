@@ -117,6 +117,17 @@ async function fetchViewerPermission(repo: string, token: string): Promise<strin
   return perm ?? undefined;
 }
 
+/**
+ * Whether GitHub reported no permissions at all for a token that could read the repo:
+ * every REST flag false, and no GraphQL viewerPermission. GitHub answers this way for
+ * a GitHub App installation token.
+ */
+function permissionsUnreported(permissions: unknown, viewerPermission: string | undefined): boolean {
+  if (viewerPermission !== undefined || permissions === null || typeof permissions !== 'object') return false;
+  const flags = Object.values(permissions as Record<string, unknown>);
+  return flags.length > 0 && flags.every(flag => flag === false);
+}
+
 // ---------------------------------------------------------------------------
 // Internal check functions
 // ---------------------------------------------------------------------------
@@ -212,6 +223,21 @@ async function checkRepoAccess(repo: string, token: string, readOnly: boolean): 
     let viewerPermission: string | undefined;
     if (!restPush) {
       viewerPermission = await fetchViewerPermission(repo, token);
+    }
+
+    // A GitHub App installation token gets no per-repo permissions from GitHub: REST
+    // answers every flag false, even ``pull`` on a repo it has just read, and GraphQL
+    // answers viewerPermission null. That is GitHub not saying, not a refusal (any
+    // token that can read a repo reports at least ``pull``), so the task goes ahead
+    // and the app's own permissions decide: the agent dry-runs a push before working
+    // (agent/src/repo.py), which a push it may not make fails with GitHub's error. A
+    // read-only task (PR review) pushes nothing, so nothing would catch a review the
+    // app may not post, and the delivery gate skips review tasks: it still fails
+    // closed. A token that reports anything is checked as below.
+    if (!readOnly && permissionsUnreported((body as { permissions?: unknown }).permissions, viewerPermission)) {
+      logger.warn('GitHub reports no repo permissions for this token (a GitHub App installation token); '
+        + 'continuing, and the app\'s permissions decide', { repo });
+      return { check: 'repo_access', passed: true, durationMs: Date.now() - start };
     }
 
     const contentsWriteOk = restPush || (viewerPermission !== undefined && CONTENTS_WRITE_LEVELS.has(viewerPermission));

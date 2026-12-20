@@ -50,6 +50,7 @@ describe('format', () => {
     lint_passed: null,
     otel_trace_id: null,
     max_turns: 100,
+    model_id: null,
     max_budget_usd: null,
     turns_attempted: null,
     turns_completed: null,

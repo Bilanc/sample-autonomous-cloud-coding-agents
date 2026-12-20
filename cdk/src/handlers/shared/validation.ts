@@ -224,6 +224,21 @@ export function validateMaxTurns(value: unknown): number | null | undefined {
 }
 
 /**
+ * Validate a per-task model_id from a request body: one of the models the stack
+ * grants, as Bedrock invokes it (``<geo>.<model-id>``). A model the stack does not
+ * grant would fail the task at its first turn, so it is refused at submission.
+ * @param value - the raw value from the request.
+ * @param granted - the inference-profile ids the stack grants.
+ * @returns the model id, null if invalid (caller should return 400), or undefined
+ *   if absent (the repo's model, else the platform default, applies).
+ */
+export function validateTaskModelId(value: unknown, granted: readonly string[]): string | null | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') return null;
+  return granted.includes(value) ? value : null;
+}
+
+/**
  * Validate a max_budget_usd value from a request body.
  * @param value - the raw value from the request.
  * @returns the valid number, null if invalid (caller should return 400), or undefined if absent (use default).

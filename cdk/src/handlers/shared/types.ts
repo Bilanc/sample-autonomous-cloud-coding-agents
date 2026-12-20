@@ -257,6 +257,8 @@ export interface TaskRecord {
    */
   readonly otel_trace_id?: string;
   readonly max_turns?: number;
+  /** The model the task asked for (``<geo>.<model-id>``), over its repo's. Absent: the repo's, else the platform default. */
+  readonly model_id?: string;
   readonly max_budget_usd?: number;
   /**
    * Whether the task was submitted with ``--trace`` (design §10.1).
@@ -551,6 +553,8 @@ export interface TaskDetail {
    *  unavailable or on tasks that predate the field. */
   readonly otel_trace_id: string | null;
   readonly max_turns: number | null;
+  /** The model the task asked for; null when it runs on its repo's model or the platform default. */
+  readonly model_id: string | null;
   readonly max_budget_usd: number | null;
   /** Rev-5 DATA-1: the Claude Code CLI's own turn count, kept for debugging.
    *  Not the count `max_turns` limits, and it can exceed the limit on a task
@@ -880,6 +884,8 @@ export interface CreateTaskRequest {
   readonly issue_number?: number;
   readonly task_description?: string;
   readonly max_turns?: number;
+  /** One of the deployment's models (``<geo>.<model-id>``), over the repo's model, for this task only. */
+  readonly model_id?: string;
   readonly max_budget_usd?: number;
   /** Workflow selector ``<id>[@<constraint>]``. Replaces ``task_type`` (#248).
    *  Omitted ⇒ the create-task boundary resolves via the fallback ladder. */
@@ -1135,6 +1141,7 @@ export function toTaskDetail(
     lint_passed: record.lint_passed ?? null,
     otel_trace_id: record.otel_trace_id ?? null,
     max_turns: coerceNumericOrNull(record.max_turns, { ...ctx, field: 'max_turns' }, logger),
+    model_id: record.model_id ?? null,
     max_budget_usd: coerceNumericOrNull(record.max_budget_usd, { ...ctx, field: 'max_budget_usd' }, logger),
     turns_attempted: coerceNumericOrNull(record.turns_attempted, { ...ctx, field: 'turns_attempted' }, logger),
     turns_completed: coerceNumericOrNull(record.turns_completed, { ...ctx, field: 'turns_completed' }, logger),

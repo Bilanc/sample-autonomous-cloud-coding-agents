@@ -542,6 +542,26 @@ describe('TaskApi construct', () => {
     });
   });
 
+  test('createTask Lambda lists the models a task may ask for, as Bedrock invokes them', () => {
+    const app = new App({ context: { bedrockGeoRegion: 'global', bedrockModels: ['anthropic.claude-sonnet-4-6', 'anthropic.claude-opus-5-5'] } });
+    const stack = new Stack(app, 'ModelStack');
+    const taskTable = new dynamodb.Table(stack, 'TaskTable', {
+      partitionKey: { name: 'task_id', type: dynamodb.AttributeType.STRING },
+    });
+    const taskEventsTable = new dynamodb.Table(stack, 'TaskEventsTable', {
+      partitionKey: { name: 'task_id', type: dynamodb.AttributeType.STRING },
+      sortKey: { name: 'event_id', type: dynamodb.AttributeType.STRING },
+    });
+    new TaskApi(stack, 'TaskApi', { taskTable, taskEventsTable });
+    Template.fromStack(stack).hasResourceProperties('AWS::Lambda::Function', {
+      Environment: {
+        Variables: Match.objectLike({
+          GRANTED_MODEL_IDS: 'global.anthropic.claude-sonnet-4-6,global.anthropic.claude-opus-5-5',
+        }),
+      },
+    });
+  });
+
   test('createTask Lambda has guardrail env vars when provided', () => {
     const { template } = createStack({
       guardrailId: 'gr-abc123',

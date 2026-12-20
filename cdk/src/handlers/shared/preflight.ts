@@ -229,9 +229,12 @@ async function checkRepoAccess(repo: string, token: string, readOnly: boolean): 
     // answers every flag false, even ``pull`` on a repo it has just read, and GraphQL
     // answers viewerPermission null. That is GitHub not saying, not a refusal (any
     // token that can read a repo reports at least ``pull``), so the task goes ahead
-    // and the app's own permissions decide: a push it may not make fails with
-    // GitHub's error. A token that reports anything is checked as below.
-    if (permissionsUnreported((body as { permissions?: unknown }).permissions, viewerPermission)) {
+    // and the app's own permissions decide: the agent dry-runs a push before working
+    // (agent/src/repo.py), which a push it may not make fails with GitHub's error. A
+    // read-only task (PR review) pushes nothing, so nothing would catch a review the
+    // app may not post, and the delivery gate skips review tasks: it still fails
+    // closed. A token that reports anything is checked as below.
+    if (!readOnly && permissionsUnreported((body as { permissions?: unknown }).permissions, viewerPermission)) {
       logger.warn('GitHub reports no repo permissions for this token (a GitHub App installation token); '
         + 'continuing, and the app\'s permissions decide', { repo });
       return { check: 'repo_access', passed: true, durationMs: Date.now() - start };

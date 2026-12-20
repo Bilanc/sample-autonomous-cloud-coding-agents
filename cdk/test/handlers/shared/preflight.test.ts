@@ -603,6 +603,25 @@ describe('runPreflightChecks', () => {
     expect(result.passed).toBe(true);
   });
 
+  test('fails pr_review for a GitHub App installation token, for which GitHub reports no permissions', async () => {
+    // A review task pushes nothing, so no push dry-run would catch a review the app may not post.
+    mockSmSend.mockResolvedValueOnce({ SecretString: 'ghs_installation' });
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, status: 200 })
+      .mockResolvedValueOnce(githubRepoOk({ push: false, pull: false, admin: false, maintain: false, triage: false } as never))
+      .mockResolvedValueOnce(githubOpenPrOk())
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ data: { repository: { viewerPermission: null } } }),
+      });
+
+    const result = await runPreflightChecks('owner/repo', baseBlueprintConfig, 7, true);
+
+    expect(result.passed).toBe(false);
+    expect(result.failureReason).toBe(PreflightFailureReason.INSUFFICIENT_GITHUB_REPO_PERMISSIONS);
+  });
+
   test('fails pr_review when viewerPermission is READ-only', async () => {
     mockSmSend.mockResolvedValueOnce({ SecretString: 'ghp_readonly' });
     mockFetch

@@ -69,12 +69,16 @@ class TestRunTaskFromPayload:
         assert seen["trace"] is True
         assert seen["user_id"] == "user-9"
 
-    def test_coerces_issue_and_pr_number_to_str_and_max_turns_to_int(self):
-        seen = _capture({"issue_number": 42, "pr_number": 7, "max_turns": "50"})
+    def test_coerces_issue_and_pr_numbers_to_strings(self):
+        # Given GitHub identifiers sent as numbers
+        payload = {"issue_number": 42, "pr_number": 7}
+
+        # When the payload is mapped to the task
+        seen = _capture(payload)
+
+        # Then both identifiers are strings
         assert seen["issue_number"] == "42"
         assert seen["pr_number"] == "7"
-        assert seen["max_turns"] == 50
-        assert isinstance(seen["max_turns"], int)
 
     def test_ignores_unknown_payload_keys(self):
         # github_token_secret_arn is on the payload but is NOT a run_task param
@@ -143,17 +147,16 @@ class TestRunTaskFromPayload:
         )
         assert set(seen).issubset(accepted)
 
-    def test_max_turns_rejects_surprising_inputs(self):
-        # int() accepts a bool (int(True)==1) and truncates a float
-        # (int(3.9)==3). The orchestrator always emits a real int, but a corrupt
-        # / hand-edited payload must not silently become a bogus turn count —
-        # drop with a breadcrumb and let run_task's default apply.
-        assert "max_turns" not in _capture({"repo_url": "r", "max_turns": True})
-        assert "max_turns" not in _capture({"repo_url": "r", "max_turns": 3.9})
-        # Valid inputs still pass: a real int and an int-valued string / float.
-        assert _capture({"repo_url": "r", "max_turns": 50})["max_turns"] == 50
-        assert _capture({"repo_url": "r", "max_turns": "50"})["max_turns"] == 50
-        assert _capture({"repo_url": "r", "max_turns": 50.0})["max_turns"] == 50
+    def test_payload_ignores_the_turn_limit_and_keeps_the_budget(self):
+        # Given an ECS payload with both limits
+        payload = {"max_turns": 100, "max_budget_usd": 1.5}
+
+        # When the payload is mapped to the task
+        seen = _capture(payload)
+
+        # Then only the budget reaches the pipeline
+        assert "max_turns" not in seen
+        assert seen["max_budget_usd"] == 1.5
 
     def test_does_NOT_warn_when_dropping_a_foreign_key(self):
         # A genuinely-foreign key (not a known orchestrator field) is dropped
@@ -173,17 +176,3 @@ class TestRunTaskFromPayload:
         with patch("pipeline.log", side_effect=lambda level, msg, **kw: logs.append((level, msg))):
             _capture({"task_started_at": "2026-07-14T00:00:00Z", "repo_url": "r"})
         assert [m for level, m in logs if level == "WARN" and "task_started_at" in m]
-
-    def test_malformed_max_turns_is_dropped_not_raised(self):
-        # A non-integer max_turns must not crash the boot — it's dropped (run_task
-        # default applies) with a WARN, matching how every other field defaults.
-        logs: list[tuple[str, str]] = []
-        with patch("pipeline.log", side_effect=lambda level, msg, **kw: logs.append((level, msg))):
-            seen = _capture({"repo_url": "r", "max_turns": "not-a-number"})
-        assert "max_turns" not in seen
-        assert [m for level, m in logs if level == "WARN" and "max_turns" in m]
-
-    def test_valid_max_turns_still_coerced_to_int(self):
-        seen = _capture({"repo_url": "r", "max_turns": "50"})
-        assert seen["max_turns"] == 50
-        assert isinstance(seen["max_turns"], int)

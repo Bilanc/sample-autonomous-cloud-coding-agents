@@ -515,7 +515,6 @@ def _real_ctx(workflow: Workflow, **kw):
         github_token="ghp_test",
         aws_region="us-east-1",
         task_id="task-1",
-        max_turns=10,
     )
     return StepContext(workflow=workflow, config=config, **kw)
 

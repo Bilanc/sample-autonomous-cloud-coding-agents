@@ -20,7 +20,7 @@ from sanitization import sanitize_external_content
 def _config(**overrides) -> TaskConfig:
     # Use an explicitly typed dict so ty can see the heterogenous field
     # types across the TaskConfig signature (``bool`` for ``dry_run``,
-    # ``int`` for ``max_turns``, etc.) rather than inferring ``dict[str, str]``
+    # ``float`` for ``max_budget_usd``, etc.) rather than inferring ``dict[str, str]``
     # from the homogeneous base literal.
     base: dict[str, Any] = {
         "repo_url": "owner/repo",

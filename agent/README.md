@@ -211,7 +211,7 @@ Request payload (representative fields — the API orchestrator sends a fuller o
 
 - `task_id` — Correlates with DynamoDB and logs; if omitted for local experiments, the agent generates a short id.
 - `model_id` — Preferred key from the orchestrator; `anthropic_model` is also accepted.
-- The harness accepts legacy `max_turns` values but sets no SDK turn limit. Supply `max_budget_usd` to limit spending. Without it, the harness sets no dollar limit either.
+- The harness ignores `max_turns` in task requests and `MAX_TURNS` in the environment. Supply `max_budget_usd` to limit spending. Without it, the harness sets no dollar limit either.
 - Optional platform fields (when using the full stack) include `hydrated_context`, `system_prompt_overrides`, `prompt_version`, and `memory_id`.
 
 All fields in `input` fall back to container environment variables when omitted. Secrets like `GITHUB_TOKEN` should be set as runtime environment variables via the CDK stack — not sent in the payload, since AgentCore logs the full request payload in plain text.

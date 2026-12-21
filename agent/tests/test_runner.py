@@ -43,7 +43,7 @@ from workflow import load_workflow
 def _config(**overrides: Any) -> TaskConfig:
     # Use an explicitly typed dict so ty can see the heterogenous field
     # types across the TaskConfig signature (``bool`` for ``dry_run``,
-    # ``int`` for ``max_turns``, etc.) rather than inferring ``dict[str, str]``
+    # ``float`` for ``max_budget_usd``, etc.) rather than inferring ``dict[str, str]``
     # from the homogeneous base literal.
     base: dict[str, Any] = {
         "repo_url": "owner/repo",
@@ -858,13 +858,13 @@ class TestClarificationToolIsOfferedPerWorkflow:
 
 class TestOptionsOfTheSdkClient:
     """``run_agent`` hands the SDK client one options object. The tool lock, the
-    policy hooks and the limits of the task all travel in it, and the session runs
+    policy hooks and the task budget all travel in it, and the session runs
     without whatever that call leaves out. The helpers that compute the pieces have
     tests of their own; these check that the pieces arrive."""
 
     def test_session_keeps_the_tool_lock_hooks_and_budget_without_a_turn_limit(self, monkeypatch):
-        # Given an orchestrator that still supplies both limits
-        config = _config(max_turns=7, max_budget_usd=1.5)
+        # Given a task with a spending limit
+        config = _config(max_budget_usd=1.5)
 
         # When the runner configures the SDK client
         run = _run_agent(monkeypatch, _result(), config=config, cwd="/w")

@@ -391,7 +391,6 @@ def test_run_task_background_starts_and_stops_heartbeat(monkeypatch):
         issue_number="",
         github_token="",
         anthropic_model="",
-        max_turns=10,
         max_budget_usd=None,
         aws_region="us-east-1",
     )
@@ -429,7 +428,6 @@ def test_a_reused_server_runs_successive_tasks(monkeypatch):
             issue_number="",
             github_token="",
             anthropic_model="",
-            max_turns=10,
             max_budget_usd=None,
             aws_region="us-east-1",
         )
@@ -467,7 +465,6 @@ def test_run_task_background_propagates_correlation_envelope(monkeypatch):
         issue_number="",
         github_token="",
         anthropic_model="",
-        max_turns=10,
         max_budget_usd=None,
         aws_region="us-east-1",
         user_id="user-1",
@@ -1800,6 +1797,17 @@ class TestInvocationParamContract:
 
     def _payload(self, **extra):
         return {"repo_url": "org/repo", "task_description": "x", "task_id": "t-1", **extra}
+
+    def test_invocation_ignores_the_turn_limit_and_keeps_the_budget(self):
+        # Given an AgentCore request from a deployment that still sends both limits
+        payload = self._payload(max_turns=100, max_budget_usd=1.5)
+
+        # When the server prepares the task
+        params = server._extract_invocation_params(payload, self._fake_req())
+
+        # Then only the budget reaches the background worker
+        assert "max_turns" not in params
+        assert params["max_budget_usd"] == 1.5
 
     def test_every_extracted_key_is_a_valid_background_param(self):
         import inspect
@@ -3728,7 +3736,6 @@ def test_microvm_pipeline_registers_identity_and_always_removes_lifecycle(monkey
         issue_number="",
         github_token="test-token",
         anthropic_model="model",
-        max_turns=1,
         max_budget_usd=None,
         aws_region="us-west-2",
         task_id="lifecycle-server-task",

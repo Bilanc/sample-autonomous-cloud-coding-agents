@@ -166,8 +166,6 @@ class TaskConfig(BaseModel):
     # those paths silently exercise a different one.
     haiku_model: str = "global.anthropic.claude-haiku-5-5"
     dry_run: bool = False
-    # Older task payloads still include this field. The SDK ignores it unless passed explicitly.
-    max_turns: int = 10
     max_budget_usd: float | None = None
     system_prompt_overrides: str = ""
     # Per-repo build/lint verification commands. When set (from the blueprint,

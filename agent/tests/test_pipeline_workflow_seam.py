@@ -26,7 +26,6 @@ def _config(workflow_id: str = "coding/new-task-v1") -> TaskConfig:
         aws_region="us-east-1",
         task_id="task-1",
         resolved_workflow={"id": workflow_id, "version": "1.0.0"},
-        max_turns=10,
     )
 
 

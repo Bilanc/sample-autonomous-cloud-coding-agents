@@ -2719,11 +2719,11 @@ class TestInertBuildIsNotReportedAsPassed:
 
 class TestTurnsCompletedCountsTheAnswers:
     def test_completed_task_records_all_answers_even_above_the_old_limit(self):
-        # Given a task that continued past the turn limit in its payload
+        # Given a task that continued past the former 100-turn default
         result = AgentResult(status="success", turns=101, num_turns=120, cost_usd=0.01)
 
         # When the pipeline records the result
-        run = _run_pipeline(result, max_turns=100)
+        run = _run_pipeline(result)
 
         # Then the model answer count and CLI count both survive
         assert run.result["turns_completed"] == 101
@@ -2739,8 +2739,8 @@ class TestTurnsCompletedCountsTheAnswers:
             num_turns=11,
         )
 
-        # When the task still carries an old turn limit
-        run = _run_pipeline(result, max_turns=7, max_budget_usd=1.5)
+        # When the pipeline records the budget stop
+        run = _run_pipeline(result, max_budget_usd=1.5)
 
         # Then the failure and both counts are recorded
         assert run.result["status"] == "error"
@@ -2752,7 +2752,7 @@ class TestTurnsCompletedCountsTheAnswers:
         result = AgentResult(status="success", num_turns=11)
 
         # When the pipeline records the result
-        run = _run_pipeline(result, max_turns=10)
+        run = _run_pipeline(result)
 
         # Then the full CLI count stands in for the missing answer count
         assert run.result["turns_completed"] == 11
@@ -2782,7 +2782,7 @@ class TestEpisodeRecordsHowTheTaskEnded:
             num_turns=11,
         )
 
-        assert self._run(stopped, max_turns=10) == ("error", "FAILED")
+        assert self._run(stopped) == ("error", "FAILED")
 
     def test_task_completed_over_a_build_that_was_already_red_is_remembered_as_completed(self):
         # The regression-only gate: the build failed before the agent ran and
@@ -3494,6 +3494,25 @@ class TestBatchEntryPoint:
 
             main()
         return capsys.readouterr().out, run_task
+
+    def test_local_run_ignores_the_turn_limit_and_keeps_the_budget(self, monkeypatch):
+        from pipeline import main
+
+        # Given a local run with both the old turn setting and a budget
+        monkeypatch.setenv("REPO_URL", "owner/repo")
+        monkeypatch.setenv("TASK_DESCRIPTION", "Fix the login page")
+        monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
+        monkeypatch.setenv("AWS_REGION", "us-east-1")
+        monkeypatch.setenv("MAX_TURNS", "100")
+        monkeypatch.setenv("MAX_BUDGET_USD", "1.5")
+
+        # When the entry point reads the environment and starts a task
+        with patch("pipeline.run_task", return_value={"status": "success"}) as run_task:
+            main()
+
+        # Then only the budget reaches the pipeline
+        assert "max_turns" not in run_task.call_args.kwargs
+        assert run_task.call_args.kwargs["max_budget_usd"] == 1.5
 
     def test_real_run_does_not_announce_a_dry_run(self, capsys):
         out, run_task = self._main(capsys)

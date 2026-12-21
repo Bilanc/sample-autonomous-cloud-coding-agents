@@ -141,3 +141,7 @@ Plans/
 !/cdk/src/
 !/cdk/.eslintrc.json
 !/cdk/cdk.json
+
+# Written by a backend that runs this checkout's agent locally (bilanc-factory-backend `make local`).
+agent/.local-agent.log
+agent/.local-agent.lock

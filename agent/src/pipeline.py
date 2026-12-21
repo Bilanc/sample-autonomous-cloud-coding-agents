@@ -1328,8 +1328,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
             os.environ["GITHUB_TOKEN"] = config.github_token
             os.environ["GH_TOKEN"] = config.github_token
 
-            # Set env vars for the prepare-commit-msg hook BEFORE setup_repo()
-            # so the hook has access to TASK_ID/PROMPT_VERSION from the start.
+            # setup_repo() installs the commit hook that reads TASK_ID.
             os.environ["TASK_ID"] = config.task_id
             if prompt_version:
                 os.environ["PROMPT_VERSION"] = prompt_version

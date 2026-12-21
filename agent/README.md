@@ -408,16 +408,7 @@ Both modes use the same pipeline. The coding workflows are `new_task`, `pr_itera
 
 ### Commit trailers
 
-The `prepare-commit-msg` hook (`prepare-commit-msg.sh`, installed into the clone at the end of the pre-hooks) adds attribution trailers to every commit made in the clone from then on: the agent's commits, and the safety-net commit of work the agent left uncommitted. It reads the values from environment variables that the agent sets itself (they are not inputs of `run.sh`):
-
-| Trailer | Example | Meaning | Variable, and what sets it |
-|---------|---------|---------|----------------------------|
-| `Task-Id` | `01KRPZ3PF8ZBRZ2600GRJS2VF7` | The task that made the commit | `TASK_ID`: the pipeline, before the pre-hooks |
-| `Prompt-Version` | `1c9c10e027a2` | The task's `prompt_version`: 12 hex digits of a hash over the constant `system_prompt_v1` and the Blueprint's `system_prompt_overrides`, not over the prompt's text. No trailer when the task was given none | `PROMPT_VERSION`: the pipeline, before the pre-hooks |
-| `Workflow-Id` | `coding/new-task-v1` | The workflow the task runs | `WORKFLOW_ID`: the workflow step runner, when a step starts |
-| `Workflow-Step` | `implement` | The workflow step that was running: the step's `name`, else its `kind` | `WORKFLOW_STEP`: the workflow step runner, when a step starts |
-
-For a task with a repository the step runner runs the agent step only, so the commits of a task name that step (`implement` for `coding/new-task-v1`), the safety-net commit included: it follows the agent step and saves that step's work. A trailer the message already has is kept, so an amended commit keeps the step it was first made in.
+The pipeline sets `TASK_ID` before the pre-hooks run. The `prepare-commit-msg.sh` hook installed in the clone adds only `Task-Id` to the agent's commits and to the safety-net commit that saves any uncommitted work. It preserves existing trailers, including an existing `Task-Id`.
 
 ## Metrics
 
@@ -502,7 +493,7 @@ agent/
 ├── scripts/diagnostics/ Optional ops diagnostics (not bundled in the production image)
 │   ├── test_sdk_smoke.py        Minimal SDK smoke test (ClaudeSDKClient → CLI → Bedrock)
 │   └── test_subprocess_threading.py  Subprocess-in-background-thread verification
-├── prepare-commit-msg.sh Git hook (Task-Id / Prompt-Version / Workflow-Id / Workflow-Step trailers on commits)
+├── prepare-commit-msg.sh Git hook (adds the Task-Id trailer to commits)
 ├── run.sh               Build + run helper for local/server mode with AgentCore constraints
 ├── tests/               pytest unit tests (pythonpath: src/)
 │   ├── test_config.py       Config validation and workflow-resolution tests (requires_repo / read_only / is_pr_workflow, load-failure fallback)

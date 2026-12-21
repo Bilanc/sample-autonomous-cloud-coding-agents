@@ -92,18 +92,11 @@ def _git(repo, *args) -> str:
 
 
 class TestCommitTrailersOfAWorkflowRun:
-    """The commits of a task name the workflow and the step they were made in (#560).
-
-    The runner, the workflow file, the commit hook and git are the real ones. Only
-    the agent is replaced: by one that commits a change and leaves another one
-    uncommitted, for the safety-net commit ``run_task`` makes after the step."""
+    """Exercise the real workflow runner, Git hook and fallback commit with a simulated agent."""
 
     @pytest.fixture
     def repo(self, tmp_path, monkeypatch):
-        """A repository with the hook installed, and the environment ``run_task``
-        has prepared when it reaches the agent step: the committer identity, the
-        task and the prompt version. The two workflow variables hold what an
-        earlier run in this process left in them."""
+        """Install the hook with the task environment prepared by the pipeline."""
         repo = tmp_path / "repo"
         repo.mkdir()
         # Not the ignore file of the host: git would refuse to add a file it names.
@@ -120,32 +113,26 @@ class TestCommitTrailersOfAWorkflowRun:
         _install_commit_hook(str(repo))
         return repo
 
-    def test_agent_commit_and_safety_net_commit_name_the_workflow_and_the_agent_step(self, repo):
-        def work_of_the_agent() -> None:
+    def test_agent_and_fallback_commits_add_only_the_task_id(self, repo):
+        # Given an agent that commits one edit and leaves another for the fallback
+        async def agent(_p, _s, _c, cwd=None, trajectory=None):
             (repo / "a.txt").write_text("committed by the agent\n")
             _git(repo, "add", "a.txt")
             _git(repo, "commit", "-qm", "feat: add a")
             (repo / "a.txt").write_text("committed by the agent\nleft uncommitted\n")
-
-        async def agent(_p, _s, _c, cwd=None, trajectory=None):
-            work_of_the_agent()
             return AgentResult(status="success")
 
         setup = RepoSetup(repo_dir=str(repo), branch="bgagent/task-1", default_branch="main")
+
+        # When the workflow runs and the pipeline saves the outstanding edit
         with patch("runner.run_agent", side_effect=agent):
             _execute_agent_step("p", "s", _config(), setup, None, None, None)
-        of_the_agent_commit = _git(repo, "log", "-1", "--format=%(trailers)").splitlines()
-        # What run_task does next, before the steps the workflow declares after the agent step.
-        assert ensure_committed(str(repo)) is True
+        saved = ensure_committed(str(repo))
 
-        trailers = [
-            "Task-Id: task-1",
-            "Prompt-Version: 1c9c10e027a2",
-            "Workflow-Id: coding/new-task-v1",
-            "Workflow-Step: implement",
-        ]
-        assert of_the_agent_commit == trailers
+        # Then both commits identify the task without exposing prompt or workflow details
+        assert saved is True
         assert _git(repo, "log", "--format=%s") == (
             "chore(agent): save uncommitted work from session end\nfeat: add a"
         )
-        assert _git(repo, "log", "-1", "--format=%(trailers)").splitlines() == trailers
+        for revision in ("HEAD", "HEAD~1"):
+            assert _git(repo, "log", "-1", "--format=%(trailers)", revision) == "Task-Id: task-1"

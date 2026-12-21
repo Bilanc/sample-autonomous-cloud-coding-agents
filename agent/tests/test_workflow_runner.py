@@ -202,10 +202,9 @@ def test_milestone_uses_kind_when_name_absent():
     assert "step:run_agent:start" in progress.milestones
 
 
-def test_running_step_is_named_in_the_environment_of_the_commit_hook(monkeypatch):
-    # prepare-commit-msg.sh writes WORKFLOW_ID and WORKFLOW_STEP on a commit as its
-    # Workflow-Id and Workflow-Step trailers (#560).
-    monkeypatch.setenv("WORKFLOW_ID", "default/agent-v1")  # left by an earlier run
+def test_running_step_is_named_in_the_environment(monkeypatch):
+    # Given an environment left by a previous workflow
+    monkeypatch.setenv("WORKFLOW_ID", "default/agent-v1")
     monkeypatch.setenv("WORKFLOW_STEP", "deliver")
     named: list[tuple[str, str]] = []
 
@@ -223,8 +222,11 @@ def test_running_step_is_named_in_the_environment_of_the_commit_hook(monkeypatch
     handlers: dict[str, StepHandler] = dict.fromkeys(
         ("clone_repo", "run_agent", "ensure_pr"), record
     )
+
+    # When the new workflow runs each step
     run_workflow(wf, _ctx(wf), handlers=handlers)
 
+    # Then handlers see the new workflow ID and their own step name
     assert named == [
         ("coding/new-task-v1", "setup"),
         ("coding/new-task-v1", "implement"),

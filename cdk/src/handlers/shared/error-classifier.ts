@@ -688,21 +688,14 @@ const PATTERNS: readonly ErrorPattern[] = [
   // (observed in practice: a task hit the 100-turn cap but the reply
   // said "Unexpected error"). Match either ``agent_status=``/``subtype=``.
   {
-    // A max-turns cap is a correct, self-explanatory classification. When the
-    // stuck-guard observed the last several tool calls repeating the SAME failure
-    // it is appended to the reason as a neutral OBSERVATION ("last tool calls
-    // repeated: `<cmd>` → <err>") — we surface WHAT was on screen but deliberately
-    // make NO causal claim about whether more turns would have helped: the
-    // trailing window (last 6 calls) can't distinguish a hard blocker from a long
-    // task that hit a recoverable snag only at the tail, so re-framing the whole
-    // run as "retrying a failing step" would misrepresent the latter. The reader
-    // sees the observed detail and the neutral remedy and decides.
+    // Older tasks can still report this stop. Repeated tool errors in the
+    // final calls alone cannot establish why the task ran out of turns.
     pattern: /(?:agent_status|subtype)=['"]?error_max_turns['"]?/i,
     classification: {
       category: ErrorCategory.TIMEOUT,
       title: 'Exceeded max turns',
-      description: 'The agent reached the configured ``max_turns`` limit before completing. If a repeated tool failure was observed near the end, it is shown in the detail below.',
-      remedy: 'Look at the detail below to see what the agent was doing when it ran out. Raise ``--max-turns`` on the submit call, simplify the task, or break it into smaller sub-tasks — and if the detail shows an environment/tooling blocker (auth, credentials, permission, network, disk), fix that first, then reply here to retry.',
+      description: 'The agent reached the turn limit that applied to this run.',
+      remedy: 'Check the failure details for an environment or tooling problem. Resolve any blocker before retrying, or split the task into smaller steps.',
       retryable: true,
       errorClass: ErrorClass.USER,
     },
@@ -924,7 +917,7 @@ const PATTERNS: readonly ErrorPattern[] = [
       category: ErrorCategory.TIMEOUT,
       title: 'Task timed out',
       description: 'The orchestrator polling window expired before the agent completed.',
-      remedy: 'The task may be too large for the configured turn/budget limits. Consider breaking it into smaller tasks or increasing max_turns.',
+      remedy: 'Check the latest task status and logs before retrying to avoid duplicating work.',
       retryable: false,
       errorClass: ErrorClass.USER,
     },

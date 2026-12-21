@@ -87,7 +87,6 @@ function retryPrefill(task: TaskDetail) {
     repo: task.repo,
     issue: task.issue_number,
     description: task.task_description,
-    maxTurns: task.max_turns,
     maxBudgetUsd: task.max_budget_usd,
     trace: task.trace,
   };
@@ -109,13 +108,9 @@ function OutcomeBanner({ task, outcome, onMessage }: { task: TaskDetail; outcome
   );
 }
 
-const REPO_DEFAULT = 'Repository default';
-
-/** "5 of 60" while it runs; the platform's own count once it has finished. */
 function turnsValue(task: TaskDetail, turnsSoFar: number): string {
   const turns = isTerminal(task.status) && task.turns_completed !== null ? task.turns_completed : turnsSoFar;
-  if (turns === 0) return '-';
-  return task.max_turns ? `${turns} of ${task.max_turns}` : String(turns);
+  return turns === 0 ? '-' : String(turns);
 }
 
 function costValue(task: TaskDetail, live: boolean): string {
@@ -169,8 +164,7 @@ function TaskProgress({ task, events, live }: { task: TaskDetail; events: readon
               value: turnsValue(task, turnCount),
               info: (
                 <InfoTip about="Turns">
-                  A turn is one round of work: the AI looks at what happened so far, decides what to do, and runs a tool
-                  such as a command or a file edit. The task stops when it reaches its turn limit.
+                  A turn is one response from the model. It can include several tool calls.
                 </InfoTip>
               ),
             },
@@ -202,18 +196,17 @@ function TaskProgress({ task, events, live }: { task: TaskDetail; events: readon
   );
 }
 
-/** What it was asked to do, the limits it ran under, and the identifiers to look it up by. */
+/** What it was asked to do, its spending limit, and the identifiers to look it up by. */
 function TaskSettings({ task }: { task: TaskDetail }) {
   const issueUrl = task.issue_number && task.repo ? `https://github.com/${task.repo}/issues/${task.issue_number}` : null;
   return (
     <ExpandableSection
       variant="container"
       headerText="Settings and details"
-      headerDescription="What it was asked to do, its limits, and where it worked."
+      headerDescription="What it was asked to do, its spending limit, and where it worked."
       headerInfo={(
         <InfoTip about="Settings and details">
-          Everything the task was started with. Limits left empty when starting show as "Repository default": the
-          repository's own settings apply.
+          If you leave the spending limit empty, the task uses the repository's default budget.
         </InfoTip>
       )}
     >
@@ -237,8 +230,7 @@ function TaskSettings({ task }: { task: TaskDetail }) {
             },
             { label: 'Repository', value: task.repo ? <RouterLink href={repoHref(task.repo)}>{task.repo}</RouterLink> : '-' },
             { label: 'Started from', value: SOURCE_LABEL[task.channel_source] ?? task.channel_source },
-            { label: 'Turn limit', value: task.max_turns ? String(task.max_turns) : REPO_DEFAULT },
-            { label: 'Spending limit', value: task.max_budget_usd ? formatCost(task.max_budget_usd) : REPO_DEFAULT },
+            { label: 'Spending limit', value: task.max_budget_usd ? formatCost(task.max_budget_usd) : 'Repository default' },
             {
               label: 'Full details',
               value: task.trace ? 'On: keeps up to 4 KB of each command and output' : 'Off: keeps 200 characters',

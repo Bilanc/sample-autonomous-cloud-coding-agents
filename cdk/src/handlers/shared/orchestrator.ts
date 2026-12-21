@@ -38,7 +38,7 @@ import { loadRepoConfig, type BlueprintConfig, type ComputeType } from './repo-c
 import { resolveUrlAttachments } from './resolve-url-attachments';
 import { APPROVAL_GATE_CAP_MAX, APPROVAL_GATE_CAP_MIN, type AgentAttachmentPayload, type AttachmentRecord, type TaskRecord } from './types';
 import { makeClient, makeDocClient } from './ua';
-import { computeTtlEpoch, DEFAULT_MAX_TURNS } from './validation';
+import { computeTtlEpoch } from './validation';
 
 const ddb = makeDocClient();
 
@@ -421,7 +421,6 @@ export async function loadBlueprintConfig(task: TaskRecord): Promise<BlueprintCo
     runtime_arn: repoConfig?.runtime_arn ?? RUNTIME_ARN,
     // The task's own model, when it asked for one, over its repo's.
     model_id: task.model_id ?? repoConfig?.model_id,
-    max_turns: repoConfig?.max_turns,
     max_budget_usd: repoConfig?.max_budget_usd,
     memory_token_budget: repoConfig?.memory_token_budget,
     system_prompt_overrides: repoConfig?.system_prompt_overrides,
@@ -853,7 +852,6 @@ export async function hydrateAndTransition(task: TaskRecord, blueprintConfig?: B
     ...(task.channel_metadata?.orchestration_merge_branches
       && { merge_branches: parseMergeBranches(task.channel_metadata.orchestration_merge_branches) }),
     ...(task.task_description && { prompt: task.task_description }),
-    max_turns: task.max_turns ?? blueprintConfig?.max_turns ?? DEFAULT_MAX_TURNS,
     ...(effectiveBudget !== undefined && { max_budget_usd: effectiveBudget }),
     // Only include when true so the agent's ``inp.get("trace", False)``
     // default semantics remain the no-op path. Keeps the wire payload

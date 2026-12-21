@@ -85,7 +85,7 @@ describe('loadRepoConfig', () => {
       compute_type: 'agentcore',
       runtime_arn: 'arn:aws:bedrock-agentcore:us-east-1:123:runtime/custom',
       model_id: 'anthropic.claude-sonnet-4-6',
-      max_turns: 50,
+      max_budget_usd: 1.5,
       poll_interval_ms: 15000,
     };
     mockSend.mockResolvedValueOnce({ Item: config });

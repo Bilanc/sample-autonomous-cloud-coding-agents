@@ -43,7 +43,7 @@ Maturity along these axes is a continuum, not a binary. Organizations typically 
 | 4 | Intrinsic evaluation | Partial | Pre-flight checks, build/lint verification, Bedrock Guardrails, Cedar tool policy; tiered validation, PR risk classification, and evaluation pipeline are planned |
 | 5 | Persistent memory with guardrails | Partial | AgentCore Memory with semantic and episodic strategies, SHA-256 provenance, fail-open writes; trust-aware retrieval, decay, quarantine, and procedural memory are planned |
 | 6 | Observability, attribution, and auditability | Strong | OpenTelemetry spans, operator dashboard, TaskEvents audit trail, model-invocation logging, prompt versioning, per-commit `Task-Id` trailers |
-| 7 | Metered cost, capacity, and blast radius | Partial | Per-task turn caps, USD budget, per-user concurrency, WAF rate limits, tool-call policy; team/monthly budgets and cost-aware routing are planned |
+| 7 | Metered cost, capacity, and blast radius | Partial | Optional per-task USD budgets, per-user concurrency, WAF rate limits, tool-call policy; team/monthly budgets and cost-aware routing are planned |
 | 8 | Governed, reversible release path | Planned | Human PR review is the current gate; signed artifacts, staging→prod promotion, deployment evidence bundles, and rollback lineage are planned |
 
 Planned work to move each row from Partial or Planned to Strong is tracked as [GitHub issues](https://github.com/aws-samples/sample-autonomous-cloud-coding-agents/issues) with priority labels (`P0`, `P1`, etc.).

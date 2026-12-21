@@ -68,8 +68,8 @@ A high-volume team with ~500 preview deploys per month would add ~$5/month to th
 | Factor | Impact on cost | Mitigation |
 |---|---|---|
 | Model choice | 5–10× between Haiku and Opus | Default to Claude Sonnet; allow per-repo override. |
-| Turn count | Linear with turns | `max_turns` cap (default 100, configurable 1–500). |
-| Cost budget | Hard stop at budget | `max_budget_usd` cap (configurable $0.01–$100). Agent stops when budget is reached regardless of remaining turns. |
+| Turn count | More model calls can increase cost | Track `turns_completed` alongside token usage. |
+| Cost budget | Optional threshold | The SDK stops once estimated spend reaches `max_budget_usd` ($0.01–$100). The last model call can take the total over budget. |
 | Task duration | Sub-linear (compute is cheap; tokens dominate) | AgentCore: 8-hour service limit; orchestrator: 9-hour `executionTimeout`. |
 | Prompt caching | 50–90% token cost reduction | Enable by default; cache system prompts and repo context. |
 | Concurrency | Linear with parallel tasks | Per-user and system-wide concurrency limits. |
@@ -100,8 +100,7 @@ For **AWS-native** chargeback of Bedrock spend (Cost Explorer / CUR 2.0 by `user
 
 | Guardrail | Mechanism | Default |
 |---|---|---|
-| Turn limit | `max_turns` per task | 100 |
-| Cost budget | `max_budget_usd` per task | None (unlimited) |
+| Cost budget | `max_budget_usd` per task or repository | None (unlimited) |
 | Monthly user/team warning | Estimated terminal-task cost rollup | CloudWatch/SNS at 80% and 100% |
 | Monthly user/team hard stop | Admission check at 100% | Disabled per scope unless `--hard-stop` is set |
 | Session timeout | Orchestrator timeout | 9 hours |

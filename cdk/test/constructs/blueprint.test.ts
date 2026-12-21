@@ -137,17 +137,6 @@ describe('Blueprint construct', () => {
     expect(serialized).toContain('"model_id":{"S":"us.anthropic.claude-sonnet-4-6"}');
   });
 
-  test('maps agent max turns prop', () => {
-    const { template } = createStack({
-      agent: { maxTurns: 50 },
-    });
-    const parts = getCreateJoinParts(template);
-    const serialized = parts.join('');
-    expect(serialized).toContain('"max_turns":{"N":"50"}');
-  });
-
-  // --- #748: agent.maxBudgetUsd (mirrors agent.maxTurns) ------------------
-
   test('maps agent max budget prop', () => {
     const { template } = createStack({
       agent: { maxBudgetUsd: 25 },
@@ -175,7 +164,7 @@ describe('Blueprint construct', () => {
 
   test('omits max_budget_usd when maxBudgetUsd is undefined', () => {
     const { template } = createStack({
-      agent: { maxTurns: 50 },
+      agent: { modelId: 'us.anthropic.claude-sonnet-4-6' },
     });
     const parts = getCreateJoinParts(template);
     const serialized = parts.join('');
@@ -225,7 +214,7 @@ describe('Blueprint construct', () => {
 
   test('onUpdate omits max_budget_usd when not configured', () => {
     const { template } = createStack({
-      agent: { maxTurns: 50 },
+      agent: { modelId: 'us.anthropic.claude-sonnet-4-6' },
     });
     const parts = getUpdateJoinParts(template);
     const serialized = parts.join('');
@@ -872,7 +861,7 @@ describe('Blueprint construct', () => {
   test('onUpdate includes optional fields in UpdateExpression', () => {
     const { template } = createStack({
       compute: { type: 'ecs' },
-      agent: { modelId: 'us.anthropic.claude-sonnet-4-6', maxTurns: 50 },
+      agent: { modelId: 'us.anthropic.claude-sonnet-4-6', maxBudgetUsd: 5 },
     });
     const parts = getUpdateJoinParts(template);
     const serialized = parts.join('');
@@ -880,8 +869,7 @@ describe('Blueprint construct', () => {
     expect(serialized).toContain('"S":"ecs"');
     expect(serialized).toContain('#model_id');
     expect(serialized).toContain('"S":"us.anthropic.claude-sonnet-4-6"');
-    expect(serialized).toContain('#max_turns');
-    expect(serialized).toContain('"N":"50"');
+    expect(serialized).toContain('#max_budget_usd');
   });
 
   test('grants DynamoDB PutItem and UpdateItem permissions', () => {

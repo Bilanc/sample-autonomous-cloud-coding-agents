@@ -518,13 +518,13 @@ describe('LambdaMicrovmComputeStrategy', () => {
       await new LambdaMicrovmComputeStrategy().startSession({
         taskId: 'TASK001',
         userId: 'cognito-test',
-        payload: { repo_url: 'org/repo', prompt: 'Fix the bug', max_turns: 50 },
+        payload: { repo_url: 'org/repo', prompt: 'Fix the bug', max_budget_usd: 1.5 },
         blueprintConfig: BLUEPRINT,
       });
 
       expect(mockS3Send).not.toHaveBeenCalled();
       const envelope = JSON.parse(mockSend.mock.calls[0][0].input.runHookPayload);
-      expect(envelope.agent_payload).toEqual({ repo_url: 'org/repo', prompt: 'Fix the bug', max_turns: 50 });
+      expect(envelope.agent_payload).toEqual({ repo_url: 'org/repo', prompt: 'Fix the bug', max_budget_usd: 1.5 });
       expect(envelope.agent_payload_s3_uri).toBeUndefined();
       // The MicroVM's substitute for the env block the other two backends get at
       // deploy time — a snapshot must not bake it in (ADR-021 sub-decision 3), so

@@ -154,7 +154,6 @@ function task(now: Date, overrides: Partial<TaskDetail> & Pick<TaskDetail, 'task
     build_passed: null,
     lint_passed: null,
     otel_trace_id: null,
-    max_turns: 60,
     max_budget_usd: 5,
     turns_attempted: null,
     turns_completed: null,

@@ -24,7 +24,6 @@ export interface JiraFinalStatusInput {
   readonly prUrl: string | null;
   readonly costUsd: number | null;
   readonly turns: number | null;
-  readonly maxTurns: number | null;
   readonly durationS: number | null;
   readonly taskId: string;
   readonly errorTitle: string | null;
@@ -103,9 +102,6 @@ export function renderJiraFinalStatusComment(
   }
 
   const costStr = args.costUsd != null ? `$${args.costUsd.toFixed(2)}` : '—';
-  const turnsStr = args.turns != null
-    ? `${args.turns}${args.maxTurns != null ? ` / ${args.maxTurns}` : ''}`
-    : '—';
   const durationStr = args.durationS != null
     ? formatDuration(args.durationS)
     : '—';
@@ -118,7 +114,7 @@ export function renderJiraFinalStatusComment(
   const paragraphs: AdfBlock[] = [
     headerRuns,
     ...(answer ? parseMarkdownBlocks(answer) : []),
-    [{ text: `cost: ${costStr} • turns: ${turnsStr} • duration: ${durationStr}` }],
+    [{ text: `cost: ${costStr} • turns: ${args.turns ?? '—'} • duration: ${durationStr}` }],
   ];
   if (args.prUrl) {
     paragraphs.push([

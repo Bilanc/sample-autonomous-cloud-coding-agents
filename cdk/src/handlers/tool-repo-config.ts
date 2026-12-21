@@ -74,7 +74,6 @@ type RepoConfigToolResult =
     readonly onboarded: true;
     readonly compute_type?: ComputeType;
     readonly model_id?: string;
-    readonly max_turns?: number;
     readonly build_command?: string;
     readonly lint_command?: string;
   };
@@ -144,7 +143,6 @@ export async function handler(event: RepoConfigToolInput, context: Context): Pro
     onboarded: true,
     compute_type: config.compute_type,
     model_id: config.model_id,
-    max_turns: config.max_turns,
     build_command: config.build_command,
     lint_command: config.lint_command,
   };

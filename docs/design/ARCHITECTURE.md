@@ -54,7 +54,7 @@ Optional modules (Slack, Linear, Jira, deploy-preview screenshots, Agent Registr
 
 Onboarding is CDK-based. Plain repository definitions in `cdk/src/blueprints/definitions.ts` feed both network egress policy and the `Blueprint` constructs in the application stack. Each construct writes a `RepoConfig` record to DynamoDB; the orchestrator reads it at task time. Resolving configuration before stack construction keeps the optional network stack independent of repository resources.
 
-Blueprints configure how the orchestrator executes steps for each repo: compute strategy, model selection, turn limits, GitHub token, and optional custom steps. See [REPO_ONBOARDING.md](./REPO_ONBOARDING.md) for the full design.
+Blueprints configure how the orchestrator executes steps for each repo: compute strategy, model selection, cost budget, GitHub token, and optional custom steps. See [REPO_ONBOARDING.md](./REPO_ONBOARDING.md) for the full design.
 
 ## Model selection
 

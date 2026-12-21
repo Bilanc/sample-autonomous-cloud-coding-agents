@@ -526,7 +526,7 @@ export class AttachmentsBucket extends Construct {
 3. After screening passes, the `VersionId` is stored in `AttachmentRecord.s3_version_id`.
 4. The `AgentAttachmentPayload` includes `s3_version_id`. The agent downloads with `VersionId` pinned.
 5. Even if the presigned URL is still valid and the client uploads a second version, the agent always downloads the screened version.
-6. `noncurrentVersionExpiration: 7 days` — old versions are cleaned up after a safe window. The 7-day retention ensures that even the longest-running tasks (max_turns=500 with slow models, potentially 24-48 hours) can always access the screened version. After 7 days, any task still referencing a noncurrent version is either completed or stuck in a terminal state.
+6. `noncurrentVersionExpiration: 7 days` — a task can still read the screened version for seven days after a newer upload replaces it.
 
 **Lifecycle:** 90 days, matching the task record TTL (confirmed: `TASK_RETENTION_DAYS` defaults to 90 in `task-api.ts`). When a task expires from DynamoDB, its attachments expire from S3 around the same time. No cross-resource cleanup needed.
 

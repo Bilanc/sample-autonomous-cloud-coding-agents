@@ -78,7 +78,6 @@ definitions.push({
   compute: { runtimeArn: '...' },                    // override the default runtime ARN
   agent: {
     modelId: 'global.anthropic.claude-opus-5-5',     // foundation model override
-    maxTurns: 150,                                    // default turn limit for this repo
     systemPromptOverrides: 'Extra instructions...',   // appended to the platform prompt
   },
   credentials: { githubTokenSecretArn: '...' },       // per-repo GitHub token secret
@@ -223,7 +222,7 @@ Model choice is a **cost** decision, which is why it is adjustable per repo and 
 | `us.anthropic.claude-opus-4-8` | 32,145 | $0.160850 | **$5.00/MTok** |
 | `us.anthropic.claude-opus-5` | 37,584 | $0.188020 | **$5.00/MTok** |
 
-Token ratio 1.169; cost ratio 1.169 — identical. **The per-token rate is unchanged; the whole delta is token volume on an identical prompt.** Read it that way: "Opus 5 costs ~17% more per task" invites the wrong remedy (switch models), while "same rate, more tokens" points at the real levers — prompt size, prompt caching, and `max_turns`.
+Token ratio 1.169; cost ratio 1.169 — identical. **The per-token rate is unchanged; the whole delta is token volume on an identical prompt.** Read it that way: "Opus 5 costs ~17% more per task" invites the wrong remedy (switch models), while "same rate, more tokens" points at the real levers — prompt size and prompt caching.
 
 **Where can I set `max_budget_usd`?**
 
@@ -405,8 +404,7 @@ The `--local-events` flag connects the agent container to DynamoDB Local on the 
 | Variable | Default | Description |
 |---|---|---|
 | `ANTHROPIC_MODEL` | `global.anthropic.claude-opus-5-5` | Bedrock inference-profile ID for the main coding model |
-| `MAX_TURNS` | `100` | Max agent turns before stopping |
-| `MAX_BUDGET_USD` | | Cost ceiling for local batch runs only (production uses the API field) |
+| `MAX_BUDGET_USD` | | Spending budget for local batch runs only (production uses the API field) |
 | `DRY_RUN` | | Set to `1` to validate and print the length and hash of the prompts without running the agent |
 
 For the full list, see `agent/README.md`. For how the model default is layered, overridden, and priced, see [Model configuration](./DEVELOPER_GUIDE.md#model-configuration).

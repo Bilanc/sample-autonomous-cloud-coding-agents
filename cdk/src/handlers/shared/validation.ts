@@ -30,12 +30,6 @@ import {
 } from './types';
 import { type WorkflowRequiredInputs } from './workflows';
 
-/** Default maximum agent turns per task. */
-export const DEFAULT_MAX_TURNS = 100;
-/** Minimum allowed value for max_turns. */
-const MIN_MAX_TURNS = 1;
-/** Maximum allowed value for max_turns. */
-const MAX_MAX_TURNS = 500;
 /** Maximum allowed length for task_description. */
 export const MAX_TASK_DESCRIPTION_LENGTH = 10_000;
 
@@ -208,19 +202,6 @@ export function isValidWebhookName(name: unknown): boolean {
   if (typeof name !== 'string') return false;
   if (name.length === 1) return /^[a-zA-Z0-9]$/.test(name);
   return WEBHOOK_NAME_PATTERN.test(name);
-}
-
-/**
- * Validate a max_turns value from a request body.
- * @param value - the raw value from the request.
- * @returns the valid number, null if invalid (caller should return 400), or undefined if absent (use default).
- */
-export function validateMaxTurns(value: unknown): number | null | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== 'number') return null;
-  if (!Number.isInteger(value)) return null;
-  if (value < MIN_MAX_TURNS || value > MAX_MAX_TURNS) return null;
-  return value;
 }
 
 /**

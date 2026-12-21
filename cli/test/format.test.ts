@@ -49,7 +49,6 @@ describe('format', () => {
     build_passed: true,
     lint_passed: null,
     otel_trace_id: null,
-    max_turns: 100,
     model_id: null,
     max_budget_usd: null,
     turns_attempted: null,
@@ -68,7 +67,13 @@ describe('format', () => {
 
   describe('formatTaskDetail', () => {
     test('includes all populated fields', () => {
-      const output = formatTaskDetail(task);
+      // Given a completed task with distinct attempted and completed counts
+      const completed = { ...task, turns_attempted: 13, turns_completed: 12 };
+
+      // When the CLI prints the task details
+      const output = formatTaskDetail(completed);
+
+      // Then it reports the completed count alongside the task details
       expect(output).toContain('Task:        abc123');
       expect(output).toContain('Status:      COMPLETED');
       expect(output).toContain('Repo:        owner/repo');
@@ -79,7 +84,7 @@ describe('format', () => {
       expect(output).toContain('Duration:    3540s');
       expect(output).toContain('Cost:        $0.1234');
       expect(output).toContain('Build:       PASSED');
-      expect(output).toContain('Max Turns:   100');
+      expect(output).toContain('Turns:       12');
     });
 
     test('renders queue position + ETA for a QUEUED task (#441)', () => {
@@ -127,7 +132,6 @@ describe('format', () => {
         duration_s: null,
         cost_usd: null,
         build_passed: null,
-        max_turns: null,
       };
       const output = formatTaskDetail(minimal);
       expect(output).not.toContain('Issue:');
@@ -136,7 +140,7 @@ describe('format', () => {
       expect(output).not.toContain('Duration:');
       expect(output).not.toContain('Cost:');
       expect(output).not.toContain('Build:');
-      expect(output).not.toContain('Max Turns:');
+      expect(output).not.toContain('Turns:');
     });
 
     describe('agent_heartbeat_at (ADR-021 P2r2-F11)', () => {

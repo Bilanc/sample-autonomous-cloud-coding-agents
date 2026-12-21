@@ -160,7 +160,7 @@ flowchart LR
     end
     subgraph Execution
         I[Cedar tool-call policy] --> J[Output secret screening]
-        J --> K[Turn/cost budget]
+        J --> K[Optional cost budget]
     end
     subgraph Finalization
         L[Build/lint verification]
@@ -180,7 +180,7 @@ flowchart LR
 | Repo setup | GitHub token may push (dry-run push, skipped for read-only workflows) | `agent/src/repo.py` | `agent_blocked` event, task `FAILED` before the agent runs |
 | Execution | Tool-call policy (Cedar) | `agent/src/hooks.py`, `agent/src/policy.py` | `POLICY_DECISION` telemetry |
 | Execution | Output secret screening | `agent/src/output_scanner.py` | `OUTPUT_SCREENING` telemetry |
-| Execution | Turn/cost budget | Claude Agent SDK | Cost in task result |
+| Execution | Optional cost budget | Claude Agent SDK | Cost in task result |
 | Finalization | Build/lint verification | `agent/src/post_hooks.py` | Task record and PR body |
 | Infrastructure | DNS Firewall, WAF | CDK constructs | CloudWatch logs |
 

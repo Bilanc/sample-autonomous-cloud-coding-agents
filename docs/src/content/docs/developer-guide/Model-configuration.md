@@ -90,7 +90,7 @@ Model choice is a **cost** decision, which is why it is adjustable per repo and 
 | `us.anthropic.claude-opus-4-8` | 32,145 | $0.160850 | **$5.00/MTok** |
 | `us.anthropic.claude-opus-5` | 37,584 | $0.188020 | **$5.00/MTok** |
 
-Token ratio 1.169; cost ratio 1.169 — identical. **The per-token rate is unchanged; the whole delta is token volume on an identical prompt.** Read it that way: "Opus 5 costs ~17% more per task" invites the wrong remedy (switch models), while "same rate, more tokens" points at the real levers — prompt size, prompt caching, and `max_turns`.
+Token ratio 1.169; cost ratio 1.169 — identical. **The per-token rate is unchanged; the whole delta is token volume on an identical prompt.** Read it that way: "Opus 5 costs ~17% more per task" invites the wrong remedy (switch models), while "same rate, more tokens" points at the real levers — prompt size and prompt caching.
 
 **Where can I set `max_budget_usd`?**
 

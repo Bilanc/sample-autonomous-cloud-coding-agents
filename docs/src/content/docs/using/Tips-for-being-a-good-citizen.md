@@ -22,10 +22,9 @@ The quality of your task description directly affects the quality of the output.
 
 ### Control cost and resource usage
 
-Every task consumes model tokens, compute time, and GitHub API calls. Setting limits upfront prevents runaway costs and keeps the platform available for your teammates.
+Every task consumes model tokens, compute time, and GitHub API calls.
 
-- **Set turn limits** - Use `--max-turns` (CLI) or `max_turns` (API) to cap the number of agent iterations (1-500). If not specified, the per-repo Blueprint default applies, falling back to the platform default of 100. Start low for simple tasks and increase if needed.
-- **Set cost budgets** - Use `--max-budget` (CLI) or `max_budget_usd` (API) to set a hard cost limit in USD ($0.01-$100). When the budget is reached, the agent stops regardless of remaining turns. If neither the task nor the Blueprint specifies a budget, no cost limit is applied - be intentional about this.
+- **Set a spending budget** - Use `--max-budget` (CLI) or `max_budget_usd` (API) to set a USD budget ($0.01–$100). The SDK checks the estimate after each model call, so the final call can take the total over budget.
 - **Check cost after completion** - The task status includes reported cost. Use this to calibrate your limits for future similar tasks.
 - **Don't waste compute on doomed tasks** - If your PAT is wrong, the repo isn't onboarded, or the PR is closed, the task will fail at pre-flight. Fix the setup before retrying.
 

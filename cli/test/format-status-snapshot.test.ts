@@ -58,7 +58,6 @@ function buildTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     build_passed: null,
     lint_passed: null,
     otel_trace_id: null,
-    max_turns: 12,
     model_id: null,
     max_budget_usd: 2.0,
     turns_attempted: null,
@@ -147,7 +146,7 @@ describe('formatStatusSnapshot', () => {
         '  Repo:          org/repo',
         '  Channel:       api',
         '  Description:   fix bug',
-        '  Turn:          7 / 12',
+        '  Turn:          7',
         '  Last milestone: nudge_acknowledged (42s ago)',
         '  Current:       Bash tool call',
         '  Cost:          $0.18 / budget $2.00',
@@ -161,7 +160,6 @@ describe('formatStatusSnapshot', () => {
       status: 'SUBMITTED',
       started_at: null,
       created_at: '2026-04-29T15:30:18Z', // 2s before NOW
-      max_turns: null,
       max_budget_usd: null,
       turns_attempted: null,
     });
@@ -182,7 +180,7 @@ describe('formatStatusSnapshot', () => {
       completed_at: '2026-04-29T15:29:50Z',
       duration_s: 164, // 2m 44s — authoritative SDK value
       cost_usd: 0.44,
-      turns_attempted: 14, // the Claude Code CLI's own count: above the limit of 12
+      turns_attempted: 14,
       turns_completed: 11,
     });
 
@@ -192,8 +190,7 @@ describe('formatStatusSnapshot', () => {
     expect(rendered).toContain('Current:       task completed');
     // With no live cost event, falls back to task.cost_usd.
     expect(rendered).toContain('Cost:          $0.44 / budget $2.00');
-    // The count shown against the limit is turns_completed, never turns_attempted (#919).
-    expect(rendered).toContain('Turn:          11 / 12');
+    expect(rendered).toContain('Turn:          11');
   });
 
   test('finished task shows turns_completed whatever the event window holds', () => {
@@ -208,12 +205,11 @@ describe('formatStatusSnapshot', () => {
 
     const rendered = formatStatusSnapshot(task, [mkEvent({ metadata: { turn: 23 } })], NOW);
 
-    expect(rendered).toContain('Turn:          11 / 12');
+    expect(rendered).toContain('Turn:          11');
   });
 
-  test('task stopped at the turn limit shows the limit, not the attempt that was aborted', () => {
-    // Such a task is FAILED, and its record holds the limit as turns_completed
-    // and the limit plus one as turns_attempted.
+  test('a failed task shows its completed count', () => {
+    // Given a task with one more attempt than completed turns
     const task = buildTask({
       status: 'FAILED',
       completed_at: '2026-04-29T15:29:50Z',
@@ -221,9 +217,11 @@ describe('formatStatusSnapshot', () => {
       turns_completed: 12,
     });
 
+    // When a later event disagrees with the task record
     const rendered = formatStatusSnapshot(task, [mkEvent({ metadata: { turn: 23 } })], NOW);
 
-    expect(rendered).toContain('Turn:          12 / 12');
+    // Then only the completed count appears
+    expect(rendered.split('\n')).toContain('  Turn:          12');
   });
 
   test('finished task without a count on its record falls back to the live turn', () => {
@@ -232,7 +230,7 @@ describe('formatStatusSnapshot', () => {
 
     const rendered = formatStatusSnapshot(task, [mkEvent({ metadata: { turn: 5 } })], NOW);
 
-    expect(rendered).toContain('Turn:          5 / 12');
+    expect(rendered).toContain('Turn:          5');
   });
 
   test('finished task with a count of 0 on its record falls back to the live turn', () => {
@@ -247,7 +245,7 @@ describe('formatStatusSnapshot', () => {
 
     const rendered = formatStatusSnapshot(task, [mkEvent({ metadata: { turn: 5 } })], NOW);
 
-    expect(rendered).toContain('Turn:          5 / 12');
+    expect(rendered).toContain('Turn:          5');
   });
 
   test('events without a milestone show the placeholder', () => {
@@ -423,7 +421,7 @@ describe('formatStatusSnapshot', () => {
     ];
     const rendered = formatStatusSnapshot(task, events, NOW);
     expect(rendered).toContain('Cost:          $0.25 / budget $2.00');
-    expect(rendered).toContain('Turn:          7 / 12');
+    expect(rendered).toContain('Turn:          7');
   });
 
   test('renders Trace S3 line when trace_s3_uri is non-null', () => {
@@ -510,7 +508,7 @@ describe('formatStatusSnapshot', () => {
         category: 'timeout',
         title: 'Exceeded max turns',
         description: 'The agent hit the configured turn limit.',
-        remedy: 'Raise --max-turns or simplify the task.',
+        remedy: 'Simplify the task.',
         retryable: true,
       },
     });

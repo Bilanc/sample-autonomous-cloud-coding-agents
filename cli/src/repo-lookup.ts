@@ -35,7 +35,6 @@ export interface RepoConfigRow {
   readonly compute_type?: string;
   readonly runtime_arn?: string;
   readonly model_id?: string;
-  readonly max_turns?: number;
   readonly max_budget_usd?: number;
   readonly memory_token_budget?: number;
   readonly system_prompt_overrides?: string;

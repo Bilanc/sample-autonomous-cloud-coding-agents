@@ -1096,7 +1096,6 @@ export function renderLinearFinalStatusComment(args: {
   prUrl: string | null;
   costUsd: number | null;
   turns: number | null;
-  maxTurns: number | null;
   durationS: number | null;
   taskId: string;
   errorTitle: string | null;
@@ -1138,9 +1137,6 @@ export function renderLinearFinalStatusComment(args: {
   }
 
   const costStr = args.costUsd != null ? `$${args.costUsd.toFixed(2)}` : '—';
-  const turnsStr = args.turns != null
-    ? `${args.turns}${args.maxTurns != null ? ` / ${args.maxTurns}` : ''}`
-    : '—';
   const durationStr = args.durationS != null
     ? formatDuration(args.durationS)
     : '—';
@@ -1148,7 +1144,7 @@ export function renderLinearFinalStatusComment(args: {
   const lines: string[] = [
     header,
     '',
-    `cost: ${costStr} • turns: ${turnsStr} • duration: ${durationStr}`,
+    `cost: ${costStr} • turns: ${args.turns ?? '—'} • duration: ${durationStr}`,
   ];
   // Render the PR URL whenever the task produced one — on BOTH the ✅ success and
   // the ⚠️ "shipped a PR but stopped early" paths. The prior code rendered it only
@@ -1694,11 +1690,6 @@ function linearFinalStatusArgs(
       { field: 'turns_completed', task_id: task.task_id, event_id: event.event_id },
       logger,
     )),
-    maxTurns: coerceNumericOrNull(
-      task.max_turns,
-      { field: 'max_turns', task_id: task.task_id, event_id: event.event_id },
-      logger,
-    ),
     durationS: coerceNumericOrNull(
       task.duration_s,
       { field: 'duration_s', task_id: task.task_id, event_id: event.event_id },
@@ -2032,11 +2023,6 @@ async function dispatchToJira(event: FanOutEvent): Promise<void> {
       { field: 'turns_completed', task_id: task.task_id, event_id: event.event_id },
       logger,
     )),
-    maxTurns: coerceNumericOrNull(
-      task.max_turns,
-      { field: 'max_turns', task_id: task.task_id, event_id: event.event_id },
-      logger,
-    ),
     durationS: coerceNumericOrNull(
       task.duration_s,
       { field: 'duration_s', task_id: task.task_id, event_id: event.event_id },

@@ -110,11 +110,6 @@ export interface BlueprintProps {
     readonly modelId?: string;
 
     /**
-     * Default turn limit for tasks against this repo.
-     */
-    readonly maxTurns?: number;
-
-    /**
      * Default cost budget in USD for tasks against this repo (#748).
      *
      * A per-task ``max_budget_usd`` (REST) / ``--max-budget`` (CLI) wins over
@@ -363,9 +358,6 @@ export class Blueprint extends Construct {
         resolveBedrockModelIds(this.node),
       ));
     }
-    if (props.agent?.maxTurns !== undefined) {
-      item.max_turns = { N: String(props.agent.maxTurns) };
-    }
     if (this.maxBudgetUsd !== undefined) {
       item.max_budget_usd = { N: String(this.maxBudgetUsd) };
     }
@@ -471,7 +463,6 @@ export class Blueprint extends Construct {
     if (props.compute?.type) fields.push(', #compute_type = :compute_type');
     if (props.compute?.runtimeArn) fields.push(', #runtime_arn = :runtime_arn');
     if (props.agent?.modelId) fields.push(', #model_id = :model_id');
-    if (props.agent?.maxTurns !== undefined) fields.push(', #max_turns = :max_turns');
     if (this.maxBudgetUsd !== undefined) fields.push(', #max_budget_usd = :max_budget_usd');
     if (this.memoryTokenBudget !== undefined) fields.push(', #memory_token_budget = :memory_token_budget');
     if (props.agent?.systemPromptOverrides) fields.push(', #system_prompt_overrides = :system_prompt_overrides');
@@ -495,7 +486,6 @@ export class Blueprint extends Construct {
     if (props.compute?.type) names['#compute_type'] = 'compute_type';
     if (props.compute?.runtimeArn) names['#runtime_arn'] = 'runtime_arn';
     if (props.agent?.modelId) names['#model_id'] = 'model_id';
-    if (props.agent?.maxTurns !== undefined) names['#max_turns'] = 'max_turns';
     if (this.maxBudgetUsd !== undefined) names['#max_budget_usd'] = 'max_budget_usd';
     if (this.memoryTokenBudget !== undefined) names['#memory_token_budget'] = 'memory_token_budget';
     if (props.agent?.systemPromptOverrides) names['#system_prompt_overrides'] = 'system_prompt_overrides';
@@ -517,7 +507,6 @@ export class Blueprint extends Construct {
     if (props.compute?.type) values[':compute_type'] = { S: props.compute.type };
     if (props.compute?.runtimeArn) values[':runtime_arn'] = { S: props.compute.runtimeArn };
     if (props.agent?.modelId) values[':model_id'] = { S: props.agent.modelId };
-    if (props.agent?.maxTurns !== undefined) values[':max_turns'] = { N: String(props.agent.maxTurns) };
     if (this.maxBudgetUsd !== undefined) values[':max_budget_usd'] = { N: String(this.maxBudgetUsd) };
     if (this.memoryTokenBudget !== undefined) values[':memory_token_budget'] = { N: String(this.memoryTokenBudget) };
     if (props.agent?.systemPromptOverrides) values[':system_prompt_overrides'] = { S: props.agent.systemPromptOverrides };

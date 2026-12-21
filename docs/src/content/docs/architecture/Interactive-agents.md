@@ -336,7 +336,7 @@ Deterministic, templated snapshot. No LLM.
 $ bgagent status abc123
 Task abc123 — RUNNING (3m 14s elapsed)
   Repo: org/repo
-  Turn: 7 / 12
+  Turn: 7
   Last milestone: nudge_acknowledged (42s ago)
   Current: Bash tool call
   Cost: $0.18 / budget $2.00
@@ -347,7 +347,7 @@ Implementation:
 - Lambda reads the last N events from `TaskEventsTable` + current `TaskRecord`.
 - Renders from a fixed template. Never calls an LLM. Never hallucinates.
 - Fast (<200 ms P95), free, safe to call repeatedly.
-- `Turn` is the number of answers of the model so far against `max_turns`, which limits that count: the `turn` of the newest `agent_turn` event while the task runs, the record's `turns_completed` once it has finished (the event's `turn` if the record holds no count). The record's `turns_attempted` is the Claude Code CLI's own counter, which grows with every tool result (as of the pinned CLI 2.1.319) and can exceed `max_turns`; it is not shown against the limit.
+- `Turn` counts model responses. While the task runs, use the latest `agent_turn` event’s `turn`. When it finishes, use `turns_completed` if available. The CLI’s separate `turns_attempted` counter can include multiple tool results from one response.
 
 ### 5.3 `bgagent watch`
 
@@ -376,7 +376,7 @@ Flow:
 4. Hook returns `{"decision": "block", "reason": <formatted_nudge_text>}`. The SDK treats this as the start of the next user turn; the agent incorporates the nudge on its response.
 5. Nudge row is marked consumed via conditional update (`consumed_at` set only if currently null).
 
-**Cost model — honest:** the nudge burns one turn from the task's `max_turns` budget. The acknowledgment rides in the same turn (the combined-turn ack pattern). This is the mechanism a nudge uses to inject its text mid-run; there is no "append to system prompt mid-conversation" API (see Appendix A; A.2 describes the one other way, text that a hook attaches to a tool result).
+The hook acknowledges the nudge before passing it to the model. The next model response counts as one turn.
 
 ### 5.5 `bgagent ask` (Phase 2)
 
@@ -387,7 +387,7 @@ Ask the agent a natural-language question that requires its own reasoning. Alway
 ```
 $ bgagent ask abc123 "why did you change the retry logic?"
 ⠋ queued as ask_01JX... — waiting for agent
-⠙ agent is running tool: Bash (turn 7/12) — 42s elapsed
+⠙ agent is running tool: Bash (turn 7) — 42s elapsed
 ✓ agent responded (1m 14s)
 
 The existing retry used exponential backoff with no jitter, causing thundering
@@ -796,7 +796,7 @@ Stop hook return values:
 - `{"decision": "block", "reason": "<text>"}` → SDK emits `reason` as a synthetic user turn; agent responds on its next iteration.
 
 This is the mechanism that nudges and deny-with-steering use to inject agent-visible text mid-conversation. Implications:
-- Every nudge, ask, and deny-with-steering burns one turn from `max_turns`.
+- A nudge, ask or denial with steering prompts another model response, which counts as one turn.
 - No "append to system prompt mid-run" primitive exists. `ClaudeAgentOptions.system_prompt` is set at construction.
 
 A hook that runs after a tool call can hand text to the model as well. With the pinned SDK (0.2.179, CLI 2.1.319), `hookSpecificOutput.additionalContext` returned by a `PostToolUse` or `PostToolUseFailure` hook reaches the model: the CLI sends it with the tool result, in the same request, as a system reminder, so it burns no turn. The stuck guard records repeated failures for the turn-limit error summary without sending advice to the model. This appendix used to say that such text does not reach the model's context (GitHub issues `claude-code#18427`, `claude-code#19643`); that does not hold for the pinned version.

@@ -64,7 +64,7 @@ import {
 import { makeClient, makeDocClient } from './ua';
 import {
   computeTtlEpoch, hasTaskSpec, isValidIdempotencyKey, isValidRepo, isValidTaskDescriptionLength, MAX_ATTACHMENT_SIZE_BYTES,
-  MAX_TASK_DESCRIPTION_LENGTH, MAX_TOTAL_ATTACHMENT_SIZE_BYTES, validateAttachments, validateMaxBudgetUsd, validateMaxTurns,
+  MAX_TASK_DESCRIPTION_LENGTH, MAX_TOTAL_ATTACHMENT_SIZE_BYTES, validateAttachments, validateMaxBudgetUsd,
   validatePrNumber, validateTaskModelId,
 } from './validation';
 import { disallowedWorkflowModel, getWorkflowDescriptor, isValidWorkflowRef, resolveWorkflowRef, resolveWorkflowRefError } from './workflows';
@@ -290,10 +290,6 @@ export async function createTaskCore(
   if (body.task_description && !isValidTaskDescriptionLength(body.task_description)) {
     return errorResponse(400, ErrorCode.VALIDATION_ERROR, `task_description exceeds maximum length of ${MAX_TASK_DESCRIPTION_LENGTH} characters.`, requestId);
   }
-
-  // Per-task overrides of the repo's settings: max_turns and model_id.
-  const overrides = taskOverrides(body, requestId);
-  if ('statusCode' in overrides) return overrides;
 
   const maxBudgetResult = validateMaxBudgetUsd(body.max_budget_usd);
   if (maxBudgetResult === null) {
@@ -785,7 +781,7 @@ export async function createTaskCore(
     ...(prNumberResult !== undefined && { pr_number: prNumberResult }),
     ...(body.task_description !== undefined && { task_description: body.task_description }),
     branch_name: branchName,
-    ...overrides,
+    ...(typeof body.model_id === 'string' && { model_id: body.model_id }),
     ...(userMaxBudgetUsd !== undefined && { max_budget_usd: userMaxBudgetUsd }),
     ...(userTrace && { trace: true }),
     ...(context.idempotencyKey && { idempotency_key: context.idempotencyKey }),
@@ -947,30 +943,6 @@ export async function createTaskCore(
   }
 
   return successResponse(201, toTaskDetail(taskRecord), requestId);
-}
-
-/**
- * The per-task overrides of the repo's (Blueprint) settings, as task-record fields
- * (absent when not asked for), or the 400 for an invalid one.
- *
- * - ``max_turns``: only a user-explicit value is stored; the effective value is
- *   computed at orchestration time (platform default < Blueprint < this).
- * - ``model_id``: over the repo's model for this task only. Stored as given here;
- *   {@link checkTaskModel} decides whether it may be used, after the idempotency
- *   replay.
- */
-function taskOverrides(
-  body: CreateTaskRequest,
-  requestId: string,
-): { max_turns?: number; model_id?: string } | APIGatewayProxyResult {
-  const maxTurns = validateMaxTurns(body.max_turns);
-  if (maxTurns === null) {
-    return errorResponse(400, ErrorCode.VALIDATION_ERROR, 'Invalid max_turns. Must be an integer between 1 and 500.', requestId);
-  }
-  return {
-    ...(maxTurns !== undefined && { max_turns: maxTurns }),
-    ...(typeof body.model_id === 'string' && { model_id: body.model_id }),
-  };
 }
 
 /**

@@ -20,7 +20,6 @@ prompt:
     - workspace
     - branch_name
     - default_branch
-    - max_turns
     - setup_notes
 hydration:
   sources: [issue, memory, task_description]
@@ -49,8 +48,6 @@ convergence:
   mode: test_gated
   required_sensors: [verify_build]
   terminal_outcomes: [pr_opened]
-limits:
-  max_turns: 100
 promotion_gate:
   # Concrete test target now; becomes eval:new_task once #236 lands.
   requires: [tests:agent/new_task]

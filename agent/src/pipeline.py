@@ -559,7 +559,7 @@ def _run_repoless_task(
 
     result = TaskResult(
         status=overall_status,
-        **_agent_result_fields(agent_result, config.max_turns),
+        **_agent_result_fields(agent_result),
         pr_url=None,
         artifact_uri=artifact_uri,
         duration_s=round(duration, 1),
@@ -917,38 +917,7 @@ def _apply_delivery_gate(
     return "error", reason
 
 
-def _compute_turns_completed(
-    turns: int | None,
-    max_turns: int,
-) -> int | None:
-    """Clamp ``turns_completed`` to ``max_turns``.
-
-    ``turns`` is the runner's count of the model's answers, which is what
-    ``max_turns`` limits ("how many turns actually executed"), or the CLI's
-    ``num_turns`` where the runner saw no answer. Either can pass the cap. The
-    runner's does when the CLI asks the model again without counting a turn
-    (in CLI 2.1.319, for example, after an answer that was refused, cut off or
-    empty) or sends a message without an id, which the runner takes for an
-    answer of its own. ``num_turns`` is not the count the cap applies to (see
-    ``models.TaskResult``); ``turns_attempted`` keeps it raw for debugging.
-
-    The agent status is not consulted: the CLI marks a max-turns result
-    ``is_error``, so the runner reports it as ``error``, not ``error_max_turns``,
-    and no status can complete more turns than the cap.
-
-    A ``max_turns`` of 0 is no cap (the SDK hands the CLI a turn limit only for a
-    truthy value) and a negative one is not a count to clamp to, so for both the
-    count is returned as it is.
-
-    Returns ``turns`` as it is when it is ``None`` or 0, so that a missing
-    count is not turned into a number.
-    """
-    if not turns or max_turns <= 0:
-        return turns
-    return min(turns, max_turns)
-
-
-def _agent_result_fields(agent_result: AgentResult | None, max_turns: int) -> dict:
+def _agent_result_fields(agent_result: AgentResult | None) -> dict:
     """The ``TaskResult`` fields that are taken from the agent's result.
 
     One mapping for every terminal write (repo-less, repo-bound and crash), so
@@ -959,7 +928,7 @@ def _agent_result_fields(agent_result: AgentResult | None, max_turns: int) -> di
     if agent_result is None:
         return {}
     usage = agent_result.usage
-    # ``num_turns`` is the CLI's count, not the one ``max_turns`` limits (see ``TaskResult``).
+    # If the CLI never returned a result, only the runner counted turns.
     turns_attempted = agent_result.num_turns or agent_result.turns
     return {
         "agent_status": agent_result.status,
@@ -967,9 +936,7 @@ def _agent_result_fields(agent_result: AgentResult | None, max_turns: int) -> di
         # Legacy field (= turns_attempted) kept for back-compat.
         "turns": turns_attempted,
         "turns_attempted": turns_attempted,
-        "turns_completed": _compute_turns_completed(
-            agent_result.turns or turns_attempted, max_turns
-        ),
+        "turns_completed": agent_result.turns or turns_attempted,
         "session_id": agent_result.session_id or None,
         "input_tokens": usage.input_tokens if usage else None,
         "output_tokens": usage.output_tokens if usage else None,
@@ -1876,7 +1843,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
             # Build TaskResult
             result = TaskResult(
                 status=overall_status,
-                **_agent_result_fields(agent_result, config.max_turns),
+                **_agent_result_fields(agent_result),
                 pr_url=pr_url,
                 # None, not True, for a build whose command could not run: the
                 # gate did not run, and write_terminal then stores no verdict.
@@ -1969,7 +1936,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                 status="error",
                 error=combined,
                 task_id=config.task_id,
-                **_agent_result_fields(agent_for_chain, config.max_turns),
+                **_agent_result_fields(agent_for_chain),
                 duration_s=round(time.time() - start_time, 1),
                 trace_s3_uri=crash_trace_s3_uri,
                 # Still inside `with task_span()`, so the id is live — capture it

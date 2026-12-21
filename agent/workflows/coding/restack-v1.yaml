@@ -23,7 +23,6 @@ prompt:
     - workspace
     - branch_name
     - default_branch
-    - max_turns
     - setup_notes
     - pr_number
 hydration:
@@ -45,8 +44,6 @@ steps:
   - { kind: ensure_pr,       name: resolve_pr, strategy: push_resolve }
 terminal_outcomes:
   primary: pr_url
-limits:
-  max_turns: 100
 promotion_gate:
   requires: [tests:agent/restack]
 status: production

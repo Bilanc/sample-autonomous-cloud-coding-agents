@@ -138,7 +138,6 @@ The `run.sh` script overrides the container's default CMD to run `python /app/sr
 | `AWS_SESSION_TOKEN` | No | | For temporary credentials |
 | `AWS_PROFILE` | No | | Profile for `aws configure export-credentials` in `run.sh`, or default profile when using the `~/.aws` mount fallback |
 | `ANTHROPIC_MODEL` | No | `global.anthropic.claude-opus-5-5` | Bedrock **inference profile** ID for `InvokeModel` (see [inference profiles](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-use.html)). Must be a geo-prefixed profile ID matching the deployment's `bedrockGeoRegion`, not a bare foundation-model ID — see [Model configuration](../docs/guides/DEVELOPER_GUIDE.md#model-configuration) |
-| `MAX_TURNS` | No | `100` | Max agent turns before stopping |
 | `MAX_BUDGET_USD` | No | | **Local batch only** (shell env when running `entrypoint.py` directly). Range 0.01–100; agent stops when the budget is reached. For deployed AgentCore **server** mode and production tasks, set **`max_budget_usd`** on task creation (REST API, CLI `--max-budget`, or Blueprint default); the orchestrator sends it in the `/invocations` JSON body — server mode does not read `MAX_BUDGET_USD` from the environment. |
 | `DRY_RUN` | No | | Set to `1` to validate config and print the length and hash of the prompts without running the agent |
 | `ANTHROPIC_DEFAULT_HAIKU_MODEL` | No | `global.anthropic.claude-haiku-5-5` | Bedrock **inference profile** ID for the small/fast auxiliary model — the pre-flight safety check and WebFetch summarization (see below). Set by the CDK stack (`cdk/src/stacks/agent.ts` (the runtime environment block)), which derives the prefix from `bedrockGeoRegion` — a geo prefix is required |
@@ -169,9 +168,6 @@ DRY_RUN=1 ./agent/run.sh "owner/repo" 42
 # Run with a specific model (overrides the global.anthropic.claude-opus-5-5 default).
 # Must be a geo-prefixed inference profile that IAM grants — see Model configuration.
 ANTHROPIC_MODEL="us.anthropic.claude-sonnet-4-6" ./agent/run.sh "owner/repo" 42
-
-# Limit agent to 50 turns
-MAX_TURNS=50 ./agent/run.sh "owner/repo" "Add unit tests for the auth module"
 
 # Local batch only — cap cost (production tasks use API max_budget_usd instead)
 MAX_BUDGET_USD=5 ./agent/run.sh "owner/repo" "Small refactor"
@@ -206,7 +202,6 @@ Request payload (representative fields — the API orchestrator sends a fuller o
     "repo_url": "owner/repo",
     "prompt": "update the rfc issue template to add a codeowners field",
     "issue_number": "",
-    "max_turns": 100,
     "max_budget_usd": 5.0,
     "model_id": "us.anthropic.claude-sonnet-4-6",
     "aws_region": "us-east-1"
@@ -216,6 +211,7 @@ Request payload (representative fields — the API orchestrator sends a fuller o
 
 - `task_id` — Correlates with DynamoDB and logs; if omitted for local experiments, the agent generates a short id.
 - `model_id` — Preferred key from the orchestrator; `anthropic_model` is also accepted.
+- The harness accepts legacy `max_turns` values but sets no SDK turn limit. Supply `max_budget_usd` to limit spending. Without it, the harness sets no dollar limit either.
 - Optional platform fields (when using the full stack) include `hydrated_context`, `system_prompt_overrides`, `prompt_version`, and `memory_id`.
 
 All fields in `input` fall back to container environment variables when omitted. Secrets like `GITHUB_TOKEN` should be set as runtime environment variables via the CDK stack — not sent in the payload, since AgentCore logs the full request payload in plain text.

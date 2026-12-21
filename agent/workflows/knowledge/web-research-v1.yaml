@@ -22,7 +22,7 @@ requires_repo: false
 read_only: false
 prompt:
   template: registry://prompt/web-research-workflow
-  placeholders: [task_description, memory_context, max_turns]
+  placeholders: [task_description, memory_context]
 hydration:
   sources: [task_description, attachments, memory]
 agent_config:
@@ -41,8 +41,6 @@ steps:
   - { kind: deliver_artifact, name: deliver, target: s3_and_comment }
 terminal_outcomes:
   primary: artifact
-limits:
-  max_turns: 40
 promotion_gate:
   requires: [tests:agent/web_research]
 status: production

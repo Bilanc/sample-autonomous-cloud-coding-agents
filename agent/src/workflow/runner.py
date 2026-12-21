@@ -421,7 +421,7 @@ def _handle_hydrate_context(step: Step, ctx: StepContext) -> StepOutcome:
       attachment references appended, and must not be replaced by the bare one.
     - ``ctx.system_prompt`` — built via the existing ``build_system_prompt`` so
       the workflow path produces the same system prompt as ``pipeline.run_task``
-      (repo_url/branch/workspace/max_turns/setup_notes + overrides
+      (repo_url/branch/workspace/setup_notes + overrides
       + channel guidance). Without this the agent loop would run with an empty
       system prompt. Requires a prior ``clone_repo`` for
       the ``RepoSetup``; when absent (repo-less workflows) the system prompt is

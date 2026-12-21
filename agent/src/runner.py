@@ -18,11 +18,9 @@ Rationale for the Stop hook seam:
   * A module-level registry ``hooks.between_turns_hooks`` lets other
     producers (e.g. approval gates) add hooks without touching this file.
 
-Turn counting (``result.turns``) follows the answers of the model, which is
-what ``max_turns`` limits: the first ``AssistantMessage`` of an answer adds one
-(the CLI sends an answer as one message per content block). It is NOT affected
-by the Stop hook's block/continue decision — nudge injection does not
-double-count turns.
+The runner counts one turn per model answer in ``result.turns``. Only the first
+``AssistantMessage`` for each answer increments the count, even when the CLI
+sends several content blocks. Injecting a nudge adds no turn of its own.
 """
 
 from __future__ import annotations
@@ -601,7 +599,6 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
         disallowed_tools=list(_DISALLOWED_TOOLS),
         permission_mode="bypassPermissions",
         cwd=cwd,
-        max_turns=config.max_turns,
         setting_sources=_resolve_setting_sources(config),
         hooks=hooks,
         max_budget_usd=config.max_budget_usd,

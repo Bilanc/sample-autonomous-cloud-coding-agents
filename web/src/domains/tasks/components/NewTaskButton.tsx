@@ -24,7 +24,6 @@ export interface NewTaskPrefill {
   readonly repo?: string | null;
   readonly issue?: number | null;
   readonly description?: string | null;
-  readonly maxTurns?: number | null;
   readonly maxBudgetUsd?: number | null;
   readonly trace?: boolean;
 }
@@ -35,7 +34,6 @@ function newTaskHref(prefill: NewTaskPrefill = {}): string {
   if (prefill.repo) query.set('repo', prefill.repo);
   if (prefill.issue) query.set('issue', String(prefill.issue));
   if (prefill.description) query.set('description', prefill.description);
-  if (prefill.maxTurns) query.set('max_turns', String(prefill.maxTurns));
   if (prefill.maxBudgetUsd) query.set('max_budget_usd', String(prefill.maxBudgetUsd));
   if (prefill.trace) query.set('trace', '1');
   const qs = query.toString();

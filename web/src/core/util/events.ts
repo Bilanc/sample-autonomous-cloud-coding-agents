@@ -63,8 +63,7 @@ export function summarizeEvent(event: TaskEvent): string {
       return output ? `${prefix}${oneLine(output)}` : `${prefix}(no output)`;
     }
     case 'agent_turn': {
-      // The agent numbers the model's answers, which is what the turn limit counts. An answer
-      // can arrive as several messages, each an event of its own that carries the same number.
+      // Several messages can share a turn number when they belong to one model answer.
       const turn = num(meta, 'turn');
       const said = str(meta, 'text_preview');
       if (said) return `Said: ${oneLine(said)}`;

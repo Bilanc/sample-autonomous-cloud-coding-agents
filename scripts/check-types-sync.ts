@@ -258,12 +258,7 @@ const WEB_ONLY_ALLOWLIST = new Set<string>([
   // One shape for the approve and the deny response, which the CDK and the
   // CLI declare as two types (ApprovalResponse, DenyResponse):
   'DecisionResponse',
-  // Limits regrouped into one object each. Their values mirror
-  // MIN_MAX_TURNS / MAX_MAX_TURNS / DEFAULT_MAX_TURNS in
-  // cdk/src/handlers/shared/validation.ts and `max_budget_usd` in
-  // contracts/constants.json, but under other names, so this check cannot
-  // pair them:
-  'TURN_LIMIT',
+  // The console groups the max_budget_usd bounds from contracts/constants.json under one name.
   'BUDGET_LIMIT_USD',
 ]);
 

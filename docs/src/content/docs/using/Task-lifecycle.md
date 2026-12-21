@@ -75,8 +75,8 @@ Available events:
 
 | Classifier | Meaning |
 |---|---|
-| `error_max_turns` | Agent exhausted its turn limit without completing |
-| `error_max_budget_usd` | Agent hit the cost budget ceiling |
+| `error_max_turns` | An older run stopped at its configured turn limit |
+| `error_max_budget_usd` | Agent reached the cost budget |
 | `error_during_execution` | Agent encountered a runtime error during execution |
 
 Event records follow the same 90-day retention as task records.

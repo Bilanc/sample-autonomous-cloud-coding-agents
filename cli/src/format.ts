@@ -69,8 +69,8 @@ export function formatTaskDetail(task: TaskDetail, now: number = Date.now()): st
   if (task.status === 'QUEUED' && task.queue_position !== null) {
     lines.push(`Queue:       position ${task.queue_position}${formatQueueEta(task.estimated_wait_s)}`);
   }
-  if (task.max_turns !== null) {
-    lines.push(`Max Turns:   ${task.max_turns}`);
+  if (task.turns_completed) {
+    lines.push(`Turns:       ${task.turns_completed}`);
   }
   if (task.max_budget_usd !== null) {
     lines.push(`Max Budget:  $${task.max_budget_usd}`);
@@ -639,14 +639,10 @@ function elapsedDescription(task: TaskDetail, now: number): string {
 
 function describeTurn(task: TaskDetail, turnEvent: TaskEvent | null): string {
   // A finished task shows its record, because the turn event may have left the event window.
-  // A recorded 0 stands for no count. ``turns_attempted`` can exceed the limit (see ``TaskDetail``).
+  // A recorded 0 stands for no count.
   const recorded = TERMINAL_STATUSES.includes(task.status) ? task.turns_completed : null;
   const currentTurn = recorded || readNumberField(turnEvent?.metadata, 'turn');
-  const maxTurns = task.max_turns ?? null;
-  if (currentTurn == null && maxTurns == null) return PLACEHOLDER;
-  const left = currentTurn == null ? PLACEHOLDER : String(currentTurn);
-  const right = maxTurns == null ? PLACEHOLDER : String(maxTurns);
-  return `${left} / ${right}`;
+  return currentTurn == null ? PLACEHOLDER : String(currentTurn);
 }
 
 function describeMilestone(milestoneEvent: TaskEvent | null, now: number): string {

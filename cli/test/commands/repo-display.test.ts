@@ -44,7 +44,6 @@ describe('formatRepoConfigForDisplay', () => {
     );
 
     expect(display.effective.compute_type).toBe(PLATFORM_REPO_DEFAULTS.compute_type);
-    expect(display.effective.max_turns).toBe(PLATFORM_REPO_DEFAULTS.max_turns);
     expect(display.effective.model_id).toBe(PLATFORM_REPO_DEFAULTS.model_id);
     expect(display.field_sources.compute_type).toBe('platform');
     expect(Object.keys(display.blueprint_overrides)).toHaveLength(0);
@@ -166,14 +165,9 @@ describe('buildRepoShowLines', () => {
     );
     const lines = buildRepoShowLines(display);
     const compute = lines.find((l) => l.key === 'compute_type');
-    const maxTurns = lines.find((l) => l.key === 'max_turns');
     const cedar = lines.find((l) => l.key === 'cedar_policies');
 
     expect(compute?.text).toBe('(platform default) agentcore');
-    // Assert against the constant, not a literal: the point of the line is "it
-    // shows the platform default", and hardcoding the number here is what let the
-    // constant drift out of step with the runtime unnoticed.
-    expect(maxTurns?.text).toBe(`(platform default) ${PLATFORM_REPO_DEFAULTS.max_turns}`);
     expect(cedar).toBeUndefined();
   });
 
@@ -236,14 +230,12 @@ describe('buildRepoShowLines', () => {
         repo: 'acme/foo',
         status: 'active',
         compute_type: 'ecs',
-        max_turns: 200,
       },
       PLATFORM,
     );
     const lines = buildRepoShowLines(display);
 
     expect(lines.find((l) => l.key === 'compute_type')?.text).toBe('ecs (per-blueprint override)');
-    expect(lines.find((l) => l.key === 'max_turns')?.text).toBe('200 (per-blueprint override)');
   });
 
   test('includes optional blueprint-only fields when set', () => {

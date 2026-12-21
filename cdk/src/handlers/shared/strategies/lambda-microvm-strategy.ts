@@ -111,7 +111,7 @@ const HTTP_REQUEST_TIMEOUT = 408;
  * safety-net poll window, and — because ``idlePolicy`` is omitted (see
  * {@link RunMicrovmCommand} construction below) — it is the ONLY substrate-level
  * bound on *suspended* time as well as running time. There is no wall-clock task
- * budget in the platform today (budgets are ``max_turns`` / ``max_budget_usd``),
+ * budget in the platform today (task budgets are in USD),
  * so a Blueprint override would be policy without a driver; add one only if a
  * real need appears.
  */

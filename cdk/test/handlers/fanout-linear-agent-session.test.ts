@@ -83,7 +83,6 @@ const SESSION_TASK = {
   cost_usd: 0.5,
   turns_attempted: 12,
   turns_completed: '9',
-  max_turns: 100,
   duration_s: 300,
 };
 
@@ -201,9 +200,12 @@ test.each([
 });
 
 test('the final activity counts turns_completed, not turns_attempted', async () => {
+  // Given a task that completed nine of twelve attempted turns
   mockTask({ ...SESSION_TASK, status: 'COMPLETED', pr_url: 'https://github.com/acme/web/pull/7' });
+  // When the completion event reaches Linear
   await routeEvent(ev('task_completed'), LINEAR_ONLY);
-  expect(mockEmitAgentActivity.mock.calls[0][2].body).toContain('9 / 100');
+  // Then the activity reports the nine completed turns
+  expect(mockEmitAgentActivity.mock.calls[0][2].body).toContain('turns: 9 • duration:');
 });
 
 test('a final activity already emitted is not repeated', async () => {

@@ -68,7 +68,6 @@ export function makeSubmitCommand(): Command {
     .option('--repo <owner/repo>', 'GitHub repository (owner/repo). Required unless --workflow selects a repo-less workflow (e.g. knowledge/web-research-v1).')
     .option('--issue <number>', 'GitHub issue number', parseInt)
     .option('--task <description>', 'Task description')
-    .option('--max-turns <number>', 'Maximum agent turns (1-500)', parseInt)
     .option('--max-budget <dollars>', 'Maximum budget in USD (0.01-100)', parseFloat)
     .option('--pr <number>', 'PR number to iterate on (selects the coding/pr-iteration-v1 workflow)', parseInt)
     .option('--review-pr <number>', 'PR number to review (selects the coding/pr-review-v1 workflow)', parseInt)
@@ -106,7 +105,7 @@ export function makeSubmitCommand(): Command {
     )
     .option('--wait', 'Wait for task to complete')
     .option('--output <format>', 'Output format (text or json)', 'text')
-    // eslint-disable-next-line complexity -- predates the ceiling (68, down from 70 when it landed); must not grow
+    // eslint-disable-next-line complexity -- predates the ceiling (62, down from 70 when it landed); must not grow
     .action(async (opts) => {
       if (opts.pr !== undefined && isNaN(opts.pr)) {
         throw new CliError('--pr must be a valid number.');
@@ -135,11 +134,6 @@ export function makeSubmitCommand(): Command {
       }
       if (opts.issue !== undefined && isNaN(opts.issue)) {
         throw new CliError('--issue must be a valid number.');
-      }
-      if (opts.maxTurns !== undefined) {
-        if (isNaN(opts.maxTurns) || !Number.isInteger(opts.maxTurns) || opts.maxTurns < 1 || opts.maxTurns > 500) {
-          throw new CliError('--max-turns must be an integer between 1 and 500.');
-        }
       }
       if (opts.maxBudget !== undefined) {
         if (isNaN(opts.maxBudget) || opts.maxBudget < MAX_BUDGET_USD_MIN || opts.maxBudget > MAX_BUDGET_USD_MAX) {
@@ -232,7 +226,6 @@ export function makeSubmitCommand(): Command {
         ...(opts.repo && { repo: opts.repo }),
         ...(opts.issue !== undefined && { issue_number: opts.issue }),
         ...(opts.task && { task_description: opts.task }),
-        ...(opts.maxTurns !== undefined && { max_turns: opts.maxTurns }),
         ...(opts.maxBudget !== undefined && { max_budget_usd: opts.maxBudget }),
         // Note: --pr and --review-pr are mutually exclusive (validated above).
         ...(workflowRef !== undefined && { workflow_ref: workflowRef }),

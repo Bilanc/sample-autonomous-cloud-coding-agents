@@ -75,21 +75,6 @@ If the desired behavior has specific input/output expectations, concrete example
 | Missing context: "Fix the issue we discussed yesterday." | The agent only sees the repo and your prompt. External conversations are invisible. | Describe the problem inline or reference a GitHub issue. |
 | Assuming state: "Continue where we left off." | The agent starts fresh every task with no memory of prior runs. | Describe the current state and what remains. |
 
-## Calibrating `--max-turns`
-
-The `--max-turns` flag controls how many model invocations a task is allowed. Default is 100, range is 1-500.
-
-| Task complexity | Suggested range |
-|---|---|
-| Typo fix, config change, small edit | 10-30 |
-| Bug fix with clear reproduction | 50-100 |
-| New feature (single module) | 100-200 |
-| Large refactoring or multi-file feature | 200-500 |
-| PR iteration (address review feedback) | 30-100 |
-| PR review (code review) | 30-80 |
-
-If a task consistently uses all turns without finishing, the description is probably too broad. Splitting into smaller tasks is more effective than increasing the limit.
-
 ## Tips for GitHub issues
 
 When using `--issue`, the agent fetches the issue title, body, and all comments. Well-structured issues lead to better results:

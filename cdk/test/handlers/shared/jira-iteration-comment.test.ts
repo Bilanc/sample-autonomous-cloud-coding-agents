@@ -186,27 +186,30 @@ test('completed runtime metrics stored as strings do not block the saved termina
 });
 
 test('fallback status normalizes runtime metrics stored as strings', async () => {
+  // Given a task with metrics and a former turn limit stored as strings
   const f = fixture();
   await f.update(status('Working', false));
   f.finish({ cost_usd: '0.20663065', turns_attempted: '41', turns_completed: '12', max_turns: '30', duration_s: '69.3' });
   f.screenshot();
+  // When Jira receives the final status
   await expect(f.update()).resolves.toEqual({ ok: true });
+  // Then it reports the completed count alone
   const body = JSON.stringify(put.mock.calls.at(-1)![3]);
   expect(body).toContain('Task completed');
-  expect(body).toContain('$0.21');
-  expect(body).toContain('12 / 30');
-  expect(body).toContain('1m 9s');
+  expect(body).toContain('cost: $0.21 • turns: 12 • duration: 1m 9s');
   expect(body).toContain('Open screenshot');
   expect(body).not.toContain('Working');
 });
 
 test.each([undefined, '0'])('fallback status shows no turns when turns_completed is %p', async (turnsCompleted) => {
+  // Given attempts without any completed turns
   const f = fixture();
-  f.finish({ turns_attempted: '41', turns_completed: turnsCompleted, max_turns: '30' });
+  f.finish({ turns_attempted: '41', turns_completed: turnsCompleted });
+  // When Jira receives the final status
   await f.update();
+  // Then it leaves the turn count blank
   const body = JSON.stringify(put.mock.calls.at(-1)![3]);
-  expect(body).toContain('turns: —');
-  expect(body).not.toContain('41 / 30');
+  expect(body).toContain('turns: — • duration:');
 });
 
 test('malformed optional metrics do not prevent terminal feedback', async () => {

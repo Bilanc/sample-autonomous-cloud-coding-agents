@@ -41,7 +41,6 @@ import {
   validateAttachments,
   validateMagicBytes,
   validateMaxBudgetUsd,
-  validateMaxTurns,
   validatePrNumber,
   validateTaskModelId,
 } from '../../../src/handlers/shared/validation';
@@ -310,45 +309,6 @@ describe('validateTaskModelId', () => {
     expect(validateTaskModelId('us.anthropic.claude-sonnet-4-6', granted)).toBeNull();
     expect(validateTaskModelId(42, granted)).toBeNull();
     expect(validateTaskModelId('global.anthropic.claude-sonnet-4-6', [])).toBeNull();
-  });
-});
-
-describe('validateMaxTurns', () => {
-  test('returns undefined when value is undefined', () => {
-    expect(validateMaxTurns(undefined)).toBeUndefined();
-  });
-
-  test('returns undefined when value is null', () => {
-    expect(validateMaxTurns(null)).toBeUndefined();
-  });
-
-  test('returns the value for valid integers in range', () => {
-    expect(validateMaxTurns(1)).toBe(1);
-    expect(validateMaxTurns(50)).toBe(50);
-    expect(validateMaxTurns(100)).toBe(100);
-    expect(validateMaxTurns(500)).toBe(500);
-  });
-
-  test('returns null for values below minimum', () => {
-    expect(validateMaxTurns(0)).toBeNull();
-    expect(validateMaxTurns(-1)).toBeNull();
-  });
-
-  test('returns null for values above maximum', () => {
-    expect(validateMaxTurns(501)).toBeNull();
-    expect(validateMaxTurns(1000)).toBeNull();
-  });
-
-  test('returns null for non-integer numbers', () => {
-    expect(validateMaxTurns(1.5)).toBeNull();
-    expect(validateMaxTurns(99.9)).toBeNull();
-  });
-
-  test('returns null for non-number types', () => {
-    expect(validateMaxTurns('100')).toBeNull();
-    expect(validateMaxTurns(true)).toBeNull();
-    expect(validateMaxTurns({})).toBeNull();
-    expect(validateMaxTurns([])).toBeNull();
   });
 });
 

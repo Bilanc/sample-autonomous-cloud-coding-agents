@@ -174,19 +174,17 @@ describe('hydrateAndTransition', () => {
     expect(payload.hydrated_context).toBeDefined();
   });
 
-  test('includes max_turns in payload when present on task record', async () => {
+  test('sends no default turn limit or budget to the agent', async () => {
+    // Given a task without any configured limits
     mockDdbSend.mockResolvedValue({});
     mockHydrateContext.mockResolvedValueOnce(mockHydratedContext);
-    const taskWithMaxTurns = { ...baseTask, max_turns: 50 };
-    const payload = await hydrateAndTransition(taskWithMaxTurns as any);
-    expect(payload.max_turns).toBe(50);
-  });
 
-  test('defaults max_turns to 100 when not on task record and no blueprint config', async () => {
-    mockDdbSend.mockResolvedValue({});
-    mockHydrateContext.mockResolvedValueOnce(mockHydratedContext);
+    // When the orchestrator prepares the invocation
     const payload = await hydrateAndTransition(baseTask as any);
-    expect(payload.max_turns).toBe(100);
+
+    // Then neither limit is added by default
+    expect(payload).not.toHaveProperty('max_turns');
+    expect(payload).not.toHaveProperty('max_budget_usd');
   });
 
   test('threads trace: true into the agent payload when set on the task record', async () => {
@@ -912,12 +910,14 @@ describe('loadBlueprintConfig', () => {
       runtime_arn: 'arn:aws:bedrock-agentcore:us-east-1:123:runtime/custom',
       model_id: 'anthropic.claude-sonnet-4-6',
       max_turns: 50,
+      max_budget_usd: 1.5,
       poll_interval_ms: 15000,
     });
     const config = await loadBlueprintConfig(baseTask as any);
     expect(config.runtime_arn).toBe('arn:aws:bedrock-agentcore:us-east-1:123:runtime/custom');
     expect(config.model_id).toBe('anthropic.claude-sonnet-4-6');
-    expect(config.max_turns).toBe(50);
+    expect(config).not.toHaveProperty('max_turns');
+    expect(config.max_budget_usd).toBe(1.5);
     expect(config.poll_interval_ms).toBe(15000);
   });
 
@@ -1100,27 +1100,22 @@ describe('hydrateAndTransition with blueprint config', () => {
     expect(payload.model_id).toBeUndefined();
   });
 
-  test('uses blueprint max_turns when task record has none', async () => {
+  test.each([
+    { taskBudget: undefined, expectedBudget: 3 },
+    { taskBudget: 1.5, expectedBudget: 1.5 },
+  ])('forwards the effective budget ($expectedBudget) without stored turn limits', async ({ taskBudget, expectedBudget }) => {
+    // Given existing task and repo records containing turn limits
     mockDdbSend.mockResolvedValue({});
     mockHydrateContext.mockResolvedValueOnce(mockHydratedContext);
-    const payload = await hydrateAndTransition(baseTask as any, {
-      compute_type: 'agentcore',
-      runtime_arn: 'arn:test',
-      max_turns: 75,
-    });
-    expect(payload.max_turns).toBe(75);
-  });
+    const task = { ...baseTask, max_turns: 25, max_budget_usd: taskBudget };
+    const blueprint = { compute_type: 'agentcore' as const, runtime_arn: 'arn:test', max_turns: 75, max_budget_usd: 3 };
 
-  test('task-level max_turns overrides blueprint max_turns', async () => {
-    mockDdbSend.mockResolvedValue({});
-    mockHydrateContext.mockResolvedValueOnce(mockHydratedContext);
-    const taskWithMaxTurns = { ...baseTask, max_turns: 25 };
-    const payload = await hydrateAndTransition(taskWithMaxTurns as any, {
-      compute_type: 'agentcore',
-      runtime_arn: 'arn:test',
-      max_turns: 75,
-    });
-    expect(payload.max_turns).toBe(25);
+    // When the orchestrator prepares the invocation
+    const payload = await hydrateAndTransition(task as any, blueprint);
+
+    // Then the task budget overrides the repo budget and neither turn limit reaches the agent
+    expect(payload.max_budget_usd).toBe(expectedBudget);
+    expect(payload).not.toHaveProperty('max_turns');
   });
 
   test('passes githubTokenSecretArn option to hydrateContext', async () => {

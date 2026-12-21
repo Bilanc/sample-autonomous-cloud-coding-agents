@@ -93,37 +93,49 @@ describe('NewTaskPage', () => {
     expect(await screen.findByRole('textbox', { name: 'Issue number' })).toBeInTheDocument();
   });
 
-  it('sends the turn and spending limits when set', async () => {
+  it('submits the budget and ignores a turn limit in an old link', async () => {
+    // Given a task link that still includes a turn limit
     let body: unknown;
     server.events.on('request:start', async ({ request }) => {
       if (request.method === 'POST') body = await request.clone().json();
     });
-    renderRoute('/tasks/new?repo=acme%2Finfra&issue=7');
-    fireEvent.click(await screen.findByText('Limits and details (optional)'));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Turn limit' }), { target: { value: '500' } });
+    renderRoute('/tasks/new?repo=acme%2Finfra&issue=7&max_turns=500');
+
+    // When the user starts a task with a spending limit and tracing
+    fireEvent.click(await screen.findByText('Spending limit and details (optional)'));
     fireEvent.change(screen.getByRole('textbox', { name: 'Spending limit (USD)' }), { target: { value: '$50' } });
     fireEvent.click(screen.getByRole('checkbox', { name: /Keep full details/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Start task' }));
+
+    // Then the task request includes the budget and trace option without the turn limit
     await waitFor(() => expect(body).toEqual({
-      repo: 'acme/infra', workflow_ref: 'coding/new-task-v1', issue_number: 7, max_turns: 500, max_budget_usd: 50, trace: true,
+      repo: 'acme/infra', workflow_ref: 'coding/new-task-v1', issue_number: 7, max_budget_usd: 50, trace: true,
     }));
-    expect(mockData.tasks.at(-1)).toMatchObject({ max_turns: 500, max_budget_usd: 50, trace: true });
+    expect(mockData.tasks.at(-1)).toMatchObject({ max_budget_usd: 50, trace: true });
     server.events.removeAllListeners();
   });
 
-  it('rejects limits the API would refuse', async () => {
-    renderRoute('/tasks/new?repo=acme%2Finfra&issue=7&max_turns=900&max_budget_usd=0');
+  it('rejects a spending limit below the minimum', async () => {
+    // Given a budget of zero
+    renderRoute('/tasks/new?repo=acme%2Finfra&issue=7&max_budget_usd=0');
+
+    // When the user tries to start the task
     fireEvent.click(await screen.findByRole('button', { name: 'Start task' }));
-    expect(await screen.findByText(/Enter a whole number from 1 to 500/)).toBeInTheDocument();
-    expect(screen.getByText(/Enter an amount from \$0.01 to \$100/)).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('textbox', { name: 'Turn limit' }), { target: { value: '12.5' } });
-    expect(screen.getByText(/Enter a whole number from 1 to 500/)).toBeInTheDocument();
+
+    // Then the form shows the supported budget range
+    expect(await screen.findByText(/Enter an amount from \$0.01 to \$100/)).toBeInTheDocument();
   });
 
-  it('pre-fills the limits from a "Try again" link, opened', async () => {
-    renderRoute('/tasks/new?repo=acme%2Finfra&issue=7&max_turns=60&max_budget_usd=5');
-    expect(await screen.findByRole('textbox', { name: 'Turn limit' })).toHaveValue('60');
-    expect(screen.getByRole('textbox', { name: 'Spending limit (USD)' })).toHaveValue('5');
+  it('pre-fills only the spending limit from an older retry link', async () => {
+    // Given a retry link generated before the turn limit was removed
+    const link = '/tasks/new?repo=acme%2Finfra&issue=7&max_turns=60&max_budget_usd=5';
+
+    // When the user opens the link
+    renderRoute(link);
+
+    // Then the budget is visible and the turn limit is absent
+    expect(await screen.findByRole('textbox', { name: 'Spending limit (USD)' })).toHaveValue('5');
+    expect(screen.queryByRole('textbox', { name: 'Turn limit' })).not.toBeInTheDocument();
   });
 
   it('pre-fills from the link, e.g. "Try again"', async () => {

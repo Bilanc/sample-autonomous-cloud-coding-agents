@@ -70,7 +70,6 @@ describe('tool-repo-config handler', () => {
       onboarded: true,
       compute_type: 'agentcore',
       model_id: 'anthropic.claude-sonnet-4-6',
-      max_turns: 50,
       build_command: 'mise run build',
       lint_command: 'mise run lint',
     });

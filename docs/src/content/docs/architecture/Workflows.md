@@ -37,7 +37,7 @@ The platform already uses **Blueprint** for a different concept, and conflating 
 
 | Concept | Scope | Answers | Authored by | Stored as | Lifecycle |
 |---|---|---|---|---|---|
-| **Blueprint** (existing) | Per **repository** | "How does the platform run tasks *for this repo*?" — compute backend, model, turn/budget limits, GitHub credentials, egress, Cedar policy extensions, poll interval | Operators, via the `Blueprint` CDK construct | `RepoConfig` row in DynamoDB (deploy-time `PutItem`) | CDK deploy |
+| **Blueprint** (existing) | Per **repository** | "How does the platform run tasks *for this repo*?" — compute backend, model, cost budget, GitHub credentials, egress, Cedar policy extensions, poll interval | Operators, via the `Blueprint` CDK construct | `RepoConfig` row in DynamoDB (deploy-time `PutItem`) | CDK deploy |
 | **Workflow** (new) | Per **task type** | "What steps does *this kind of task* run?" — ordered steps, system prompt, agent config (tools/MCP/skills/plugins/rules/Cedar), hydration sources, terminal outcomes | Workflow authors / operators | Workflow file (YAML), resolved at task start; published to the registry (#246) in Phase 4 | Versioned + promoted (`draft → validated → production → deprecated`) |
 
 The two compose orthogonally: **a Blueprint pins which Workflows a repo may run**, and a Workflow is repo-agnostic. The same `web_research` workflow runs identically regardless of repo (or with no repo at all); the same `acme/api` Blueprint applies its model and credentials to whichever workflow a task selects.
@@ -104,7 +104,7 @@ A workflow file has the following top-level fields. (Full machine-readable schem
 | `required_inputs` | object | – | Validation contract, e.g. `{ one_of: [issue_number, task_description] }` or `{ all_of: [pr_number] }`. Replaces the scattered required-input checks. |
 | `terminal_outcomes` | object | ✓ | What "done" *produces* — `pr_url` \| `review_posted` \| `artifact` \| `comment`. Records the expected artifact; it does **not** override success inference (see [Success inference](#success-inference-terminal-outcomes-and-convergence)). |
 | `convergence` | object | – | How a harness decides the task is done: `{ mode, required_sensors?, terminal_outcomes, early_exit? }`. Optional for backward compatibility; validated at workflow load. In v1 this is declarative metadata and does not change runtime finalization. |
-| `limits` | object | – | `{ max_turns, max_budget_usd }` defaults (per-task / per-repo still override, per [override precedence](/sample-autonomous-cloud-coding-agents/architecture/repo-onboarding#override-precedence)). |
+| `limits` | object | – | Optional workflow metadata. The orchestrator uses the [task or repository budget](/sample-autonomous-cloud-coding-agents/architecture/repo-onboarding#override-precedence) for execution. |
 | `promotion_gate` | object | – | The check contract a version must pass to reach `production` (see [Promotion is earned, not set](#promotion-is-earned-not-set)). `{ requires: [<check ids>] }` — pre-#236 a concrete test target (`tests:agent/new_task`); post-#236 an eval id (`eval:web-research-quality`). Optional until #236; absent ⇒ test-tier fallback. |
 | `status` | enum | ✓ | `draft` \| `validated` \| `production` \| `deprecated`. Only `production` resolves for normal tasks. |
 
@@ -155,7 +155,7 @@ requires_repo: true
 read_only: false
 prompt:
   template: registry://prompt/coding-new-task-workflow   # or inline string
-  placeholders: [repo_url, task_id, workspace, branch_name, default_branch, max_turns, setup_notes, memory_context]
+  placeholders: [repo_url, task_id, workspace, branch_name, default_branch, setup_notes, memory_context]
 hydration:
   sources: [issue, memory, task_description]
 agent_config:
@@ -178,7 +178,6 @@ convergence:
   mode: test_gated
   required_sensors: [verify_build]
   terminal_outcomes: [pr_opened]
-limits: { max_turns: 100 }
 promotion_gate: { requires: [tests:agent/new_task] }   # concrete test target; becomes eval:new_task once #236 lands
 status: production
 ```
@@ -215,7 +214,6 @@ terminal_outcomes: { primary: artifact }
 convergence:
   mode: artifact_delivered
   terminal_outcomes: [artifact_delivered]
-limits: { max_turns: 25, max_budget_usd: 5 }
 promotion_gate: { requires: [eval:web-research-quality] }   # min-sources / citation-quality eval
 status: production
 ```
@@ -387,7 +385,7 @@ requires_repo: false        # no clone; if a repo is supplied it is hydrated as 
 read_only: false
 prompt:
   template: registry://prompt/default-agent-workflow
-  placeholders: [task_description, memory_context, max_turns]
+  placeholders: [task_description, memory_context]
 hydration:
   sources: [task_description, attachments, memory]
 agent_config:
@@ -403,7 +401,6 @@ steps:
   - { kind: run_agent,        name: respond }
   - { kind: deliver_artifact, name: deliver, target: s3_and_comment }
 terminal_outcomes: { primary: artifact }
-limits: { max_turns: 30 }
 promotion_gate: { requires: [tests:agent/default] }
 status: production
 ```

@@ -158,8 +158,7 @@ The `--local-events` flag connects the agent container to DynamoDB Local on the 
 | Variable | Default | Description |
 |---|---|---|
 | `ANTHROPIC_MODEL` | `global.anthropic.claude-opus-5-5` | Bedrock inference-profile ID for the main coding model |
-| `MAX_TURNS` | `100` | Max agent turns before stopping |
-| `MAX_BUDGET_USD` | | Cost ceiling for local batch runs only (production uses the API field) |
+| `MAX_BUDGET_USD` | | Spending budget for local batch runs only (production uses the API field) |
 | `DRY_RUN` | | Set to `1` to validate and print the length and hash of the prompts without running the agent |
 
 For the full list, see `agent/README.md`. For how the model default is layered, overridden, and priced, see [Model configuration](/sample-autonomous-cloud-coding-agents/developer-guide/model-configuration).

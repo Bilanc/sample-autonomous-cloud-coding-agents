@@ -1606,7 +1606,6 @@ describe('fanout-task-events: Linear dispatcher', () => {
     cost_usd: 0.55,
     turns_attempted: 41,
     turns_completed: '27',
-    max_turns: 100,
     duration_s: 221,
     pr_url: 'https://github.com/owner/repo/pull/13',
   };
@@ -1655,10 +1654,7 @@ describe('fanout-task-events: Linear dispatcher', () => {
     expect(issueId).toBe('issue-uuid-42');
     expect(body).toContain('✅');
     expect(body).toContain('Task completed');
-    expect(body).toContain('$0.55');
-    expect(body).toContain('27 / 100');
-    expect(body).not.toContain('41 / 100');
-    expect(body).toContain('3m 41s');
+    expect(body).toContain('cost: $0.55 • turns: 27 • duration: 3m 41s');
     // The PR URL IS rendered on the ✅ success path. The old
     // behavior omitted it, assuming the agent's own step-2 "PR opened" comment
     // always carries it — but that comment can silently not fire (observed: a
@@ -1719,9 +1715,7 @@ describe('fanout-task-events: Linear dispatcher', () => {
     expect(body).toContain('⚠️');
     expect(body).toContain('Shipped a PR but stopped early');
     expect(body).toContain('https://github.com/owner/repo/pull/13');
-    expect(body).toContain('$3.44');
-    expect(body).toContain('100 / 100');
-    expect(body).toContain('21m 12s');
+    expect(body).toContain('cost: $3.44 • turns: 100 • duration: 21m 12s');
   });
 
   test('non-Linear task short-circuits — postIssueComment never called', async () => {
@@ -2283,29 +2277,11 @@ describe('renderLinearFinalStatusComment', () => {
       prUrl: null,
       costUsd: null,
       turns: null,
-      maxTurns: null,
       durationS: null,
       taskId: 't-empty',
       errorTitle: null,
     });
     expect(body).toContain('cost: — • turns: — • duration: —');
-  });
-
-  test('turns present but maxTurns null → renders just turns without slash', () => {
-    // A max-turns-cap config that never materialised on the task
-    // (older record, schema gap). Don't render `27 / null`.
-    const body = renderLinearFinalStatusComment({
-      eventType: 'task_completed',
-      prUrl: null,
-      costUsd: 0.5,
-      turns: 27,
-      maxTurns: null,
-      durationS: 60,
-      taskId: 't',
-      errorTitle: null,
-    });
-    expect(body).toContain('turns: 27 ');
-    expect(body).not.toContain('27 /');
   });
 
   test('✅ task_completed with prUrl null → NO PR line', () => {
@@ -2318,7 +2294,6 @@ describe('renderLinearFinalStatusComment', () => {
       prUrl: null,
       costUsd: 0.5,
       turns: 10,
-      maxTurns: 100,
       durationS: 60,
       taskId: 't',
       errorTitle: null,
@@ -2333,7 +2308,6 @@ describe('renderLinearFinalStatusComment', () => {
       prUrl: null,
       costUsd: 0.01,
       turns: 1,
-      maxTurns: 100,
       durationS: 42,
       taskId: 't',
       errorTitle: null,
@@ -2348,7 +2322,6 @@ describe('renderLinearFinalStatusComment', () => {
       prUrl: null,
       costUsd: 0.01,
       turns: 1,
-      maxTurns: 100,
       durationS: 180,
       taskId: 't',
       errorTitle: null,
@@ -2363,7 +2336,6 @@ describe('renderLinearFinalStatusComment', () => {
       prUrl: null,
       costUsd: 0.01,
       turns: 1,
-      maxTurns: 100,
       durationS: 221,
       taskId: 't',
       errorTitle: null,
@@ -2380,7 +2352,6 @@ describe('renderLinearFinalStatusComment', () => {
       prUrl: 'https://github.com/owner/repo/pull/35',
       costUsd: 3.44,
       turns: 101,
-      maxTurns: 100,
       durationS: 1272,
       taskId: 't-abca-91',
       errorTitle: 'Hit max-turns cap',
@@ -2396,7 +2367,6 @@ describe('renderLinearFinalStatusComment', () => {
       prUrl: null,
       costUsd: 0.05,
       turns: 3,
-      maxTurns: 100,
       durationS: 30,
       taskId: 't',
       errorTitle: 'Insufficient GitHub permissions',
@@ -2414,7 +2384,6 @@ describe('renderLinearFinalStatusComment', () => {
       prUrl: null,
       costUsd: null,
       turns: null,
-      maxTurns: null,
       durationS: null,
       taskId: 't',
       errorTitle: null,
@@ -2432,7 +2401,6 @@ describe('renderLinearFinalStatusComment', () => {
       prUrl: null,
       costUsd: 0.1,
       turns: 5,
-      maxTurns: 5,
       durationS: 3600,
       taskId: 't-timeout',
       errorTitle: null,
@@ -2447,7 +2415,6 @@ describe('renderLinearFinalStatusComment', () => {
         prUrl: null,
         costUsd: 0.02,
         turns: 2,
-        maxTurns: 100,
         durationS: 15,
         taskId: 't-hold',
         errorTitle: null,
@@ -2471,7 +2438,6 @@ describe('renderLinearFinalStatusComment', () => {
         prUrl: null,
         costUsd: null,
         turns: null,
-        maxTurns: null,
         durationS: null,
         taskId: 't-hold2',
         errorTitle: null,
@@ -2506,7 +2472,6 @@ describe('fanout-task-events: Jira dispatcher', () => {
     cost_usd: 0.55,
     turns_attempted: 41,
     turns_completed: '27',
-    max_turns: 100,
     duration_s: 221,
     pr_url: 'https://github.com/owner/repo/pull/13',
   };
@@ -2545,10 +2510,7 @@ describe('fanout-task-events: Jira dispatcher', () => {
     const text = adfText(body);
     expect(text).toContain('✅');
     expect(text).toContain('Task completed');
-    expect(text).toContain('$0.55');
-    expect(text).toContain('27 / 100');
-    expect(text).not.toContain('41 / 100');
-    expect(text).toContain('3m 41s');
+    expect(text).toContain('cost: $0.55 • turns: 27 • duration: 3m 41s');
     // Unlike Linear, the PR URL IS rendered on the ✅ success path — the
     // agent-side terminal comment (which carried it) was demoted to this
     // dispatcher, so this is Jira's only surviving PR-link surface.
@@ -2595,9 +2557,7 @@ describe('fanout-task-events: Jira dispatcher', () => {
     expect(text).toContain('⚠️');
     expect(text).toContain('Shipped a PR but stopped early');
     expect(text).toContain('https://github.com/owner/repo/pull/13');
-    expect(text).toContain('$3.44');
-    expect(text).toContain('100 / 100');
-    expect(text).toContain('21m 12s');
+    expect(text).toContain('cost: $3.44 • turns: 100 • duration: 21m 12s');
   });
 
   test('task_timed_out posts a Jira comment (Jira default subscribes to it)', async () => {
@@ -2637,7 +2597,7 @@ describe('fanout-task-events: Jira dispatcher', () => {
     expect(mockPostIssueCommentAdf).toHaveBeenCalledTimes(1);
     const [, finalIssueKey, finalBody] = mockPostIssueCommentAdf.mock.calls[0];
     expect(finalIssueKey).toBe('KAN-42');
-    expect(adfText(finalBody)).toContain('cost: $0.55 • turns: 27 / 100 • duration: 3m 41s');
+    expect(adfText(finalBody)).toContain('cost: $0.55 • turns: 27 • duration: 3m 41s');
     expect(adfText(finalBody)).toContain('task t-jira');
     const finalRuns = (finalBody as {
       _adf: ReadonlyArray<ReadonlyArray<{ text: string; href?: string }>>;
@@ -2672,7 +2632,7 @@ describe('fanout-task-events: Jira dispatcher', () => {
       'Because the queue already retries.',
       '',
       'See worker.ts.',
-      'cost: $0.55 • turns: 27 / 100 • duration: 3m 41s',
+      'cost: $0.55 • turns: 27 • duration: 3m 41s',
       'PR: https://github.com/owner/repo/pull/13',
       'task t-jira',
     ].join('\n'));
@@ -2758,7 +2718,7 @@ describe('fanout-task-events: Jira dispatcher', () => {
     expect(adfText(mockPostIssueCommentAdf.mock.calls[0][2])).toBe([
       '✅ Task completed',
       'The lint step fails: worker.ts has an unused import.',
-      'cost: $0.55 • turns: 27 / 100 • duration: 3m 41s',
+      'cost: $0.55 • turns: 27 • duration: 3m 41s',
       'PR: https://github.com/owner/repo/pull/13',
       'task t-jira',
     ].join('\n'));
@@ -3109,7 +3069,7 @@ describe('fanout-task-events: Jira dispatcher', () => {
     expect(mockPostIssueCommentAdf).toHaveBeenCalledTimes(1);
     const [, , fallbackCommentId, fallbackBody] = mockUpdateIssueCommentAdf.mock.calls[1];
     expect(fallbackCommentId).toBe('status-comment-1');
-    expect(adfText(fallbackBody)).toContain('cost: $0.55 • turns: 27 / 100 • duration: 3m 41s');
+    expect(adfText(fallbackBody)).toContain('cost: $0.55 • turns: 27 • duration: 3m 41s');
     expect(adfText(fallbackBody)).toContain('task t-jira');
     const releases = mockDdbSend.mock.calls
       .map(([command]) => command as {
@@ -3339,7 +3299,6 @@ describe('renderJiraFinalStatusComment', () => {
       prUrl: null,
       costUsd: null,
       turns: null,
-      maxTurns: null,
       durationS: null,
       taskId: 't-empty',
       errorTitle: null,
@@ -3353,7 +3312,6 @@ describe('renderJiraFinalStatusComment', () => {
       prUrl: 'https://github.com/o/r/pull/7',
       costUsd: 0.5,
       turns: 3,
-      maxTurns: 100,
       durationS: 60,
       taskId: 't',
       errorTitle: null,
@@ -3375,7 +3333,6 @@ describe('renderJiraFinalStatusComment', () => {
       prUrl: 'https://github.com/o/r/pull/7',
       costUsd: 0.5,
       turns: 3,
-      maxTurns: 100,
       durationS: 60,
       taskId: 't',
       errorTitle: null,
@@ -3396,7 +3353,6 @@ describe('renderJiraFinalStatusComment', () => {
       prUrl: null,
       costUsd: 0.5,
       turns: 3,
-      maxTurns: 100,
       durationS: 60,
       taskId: 't',
       errorTitle: null,
@@ -3410,7 +3366,6 @@ describe('renderJiraFinalStatusComment', () => {
       prUrl: 'https://github.com/owner/repo/pull/35',
       costUsd: 3.44,
       turns: 101,
-      maxTurns: 100,
       durationS: 1272,
       taskId: 't-abca-91',
       errorTitle: 'Hit max-turns cap',
@@ -3438,7 +3393,6 @@ describe('renderJiraFinalStatusComment', () => {
       prUrl: null,
       costUsd: 0.1,
       turns: 5,
-      maxTurns: 5,
       durationS: 3600,
       taskId: 't-timeout',
       errorTitle: null,
@@ -3453,7 +3407,6 @@ describe('renderJiraFinalStatusComment', () => {
       prUrl: null,
       costUsd: null,
       turns: null,
-      maxTurns: null,
       durationS: null,
       taskId: 't',
       errorTitle: null,
@@ -3463,27 +3416,11 @@ describe('renderJiraFinalStatusComment', () => {
     expect(text).not.toMatch(/cancelled:\s/);
   });
 
-  test('turns present but maxTurns null → renders just turns without slash', () => {
-    const text = flatten(renderJiraFinalStatusComment({
-      eventType: 'task_completed',
-      prUrl: null,
-      costUsd: 0.5,
-      turns: 27,
-      maxTurns: null,
-      durationS: 60,
-      taskId: 't',
-      errorTitle: null,
-    }));
-    expect(text).toContain('turns: 27 ');
-    expect(text).not.toContain('27 /');
-  });
-
   test('shows the answer of a completed run between the header and the metrics', () => {
     const input = {
       prUrl: null,
       costUsd: 0.5,
       turns: 3,
-      maxTurns: 100,
       durationS: 60,
       taskId: 't',
       errorTitle: null,
@@ -3492,7 +3429,7 @@ describe('renderJiraFinalStatusComment', () => {
     expect(flatten(renderJiraFinalStatusComment({ ...input, eventType: 'task_completed' }))).toBe([
       '✅ Task completed',
       'Because the queue already retries.',
-      'cost: $0.50 • turns: 3 / 100 • duration: 1m',
+      'cost: $0.50 • turns: 3 • duration: 1m',
       'task t',
     ].join('\n'));
     // The agent stores its last message for every run without a commit. On a
@@ -3507,7 +3444,6 @@ describe('renderJiraFinalStatusComment', () => {
       prUrl: null,
       costUsd: 0.5,
       turns: 3,
-      maxTurns: 100,
       durationS: 60,
       taskId: 't-foot',
       errorTitle: null,

@@ -509,7 +509,7 @@ The stack's sample `AgentPluginsBlueprint` takes its repository from the `BLUEPR
 
 ### Per-repo configuration
 
-Blueprints accept optional overrides to customize agent behavior per repository: which model to use, how many turns the agent gets, cost budget limits, extra system prompt instructions, and network egress rules. See the [User guide - Per-repo overrides](/sample-autonomous-cloud-coding-agents/using/overview) for the full list.
+Blueprints accept optional overrides to customize agent behavior per repository: model selection, the default task budget, extra system prompt instructions, and network egress rules. See the [User guide - Per-repo overrides](/sample-autonomous-cloud-coding-agents/using/overview) for the full list.
 
 ```typescript
 new Blueprint(this, 'CustomBlueprint', {
@@ -517,7 +517,7 @@ new Blueprint(this, 'CustomBlueprint', {
   repoTable: repoTable.table,
   agent: {
     modelId: 'global.anthropic.claude-opus-5',
-    maxTurns: 50,
+    maxBudgetUsd: 5,
     systemPromptOverrides: 'Always write tests. Use conventional commits.',
   },
 });

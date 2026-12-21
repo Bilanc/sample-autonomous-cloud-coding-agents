@@ -13,7 +13,7 @@ Before users can submit tasks for a repository, that repository must be onboarde
 Repositories vary in ways that affect how the agent works: different languages, build systems, toolchains, conventions, and security requirements. A Node.js monorepo needs different tooling than a Python microservice. The onboarding pipeline addresses this by producing a specific configuration per repo, covering:
 
 - **Compute** - Runtime image, compute backend, resource profile
-- **Agent** - Model, turn limits, cost budget, system prompt overrides
+- **Agent** - Model, cost budget, system prompt overrides
 - **Security** - Credentials, tool access tier, egress rules
 - **Pipeline** - Custom steps, step ordering, poll interval
 
@@ -53,7 +53,6 @@ interface BlueprintProps {
   };
   agent?: {
     modelId?: string;
-    maxTurns?: number;
     maxBudgetUsd?: number;             // $0.01-$100
     memoryTokenBudget?: number;        // default: 2000
     systemPromptOverrides?: string;
@@ -87,7 +86,7 @@ At deploy time, the construct creates a CDK custom resource that writes the `Rep
 - **Update** (every later deploy): `UpdateItem` sets `status: 'active'`, `updated_at` and every override the Blueprint declares. It removes the registry asset lists (`mcp_servers`, `cedar_policy_modules`, `skills`) that the Blueprint does not declare, and leaves every other attribute as it is.
 - **Delete** (the construct is removed from the stack): `UpdateItem` soft-deletes the record (`status: 'removed'`).
 
-A redeploy therefore does not overwrite the record. An override that was deleted from the Blueprint keeps its last value: a deleted `agent.maxBudgetUsd` is still the repo's default budget, and a deleted `agent.modelId` still selects the old model. This holds for every override except the asset lists: `compute_type`, `runtime_arn`, `model_id`, `max_turns`, `max_budget_usd`, `memory_token_budget`, `system_prompt_overrides`, `github_token_secret_arn`, `poll_interval_ms`, `build_command`, `lint_command`, `egress_allowlist`, `cedar_policies` and `approval_gate_cap`. An empty string or an empty list does not clear one either.
+A redeploy therefore does not overwrite the record. An override that was deleted from the Blueprint keeps its last value: a deleted `agent.maxBudgetUsd` is still the repo's default budget, and a deleted `agent.modelId` still selects the old model. This holds for every override except the asset lists: `compute_type`, `runtime_arn`, `model_id`, `max_budget_usd`, `memory_token_budget`, `system_prompt_overrides`, `github_token_secret_arn`, `poll_interval_ms`, `build_command`, `lint_command`, `egress_allowlist`, `cedar_policies` and `approval_gate_cap`. An empty string or an empty list does not clear one either.
 
 The update is selective on purpose. `bgagent repo onboard` writes the same record ([ADR-017](/sample-autonomous-cloud-coding-agents/decisions/adr-017-operator-cli-repo-onboarding)), and the update runs on every deploy: if it cleared what the Blueprint does not declare, an unrelated deploy would delete a value an operator set with the CLI, such as a model pin. So a Blueprint owns the attributes it declares, which every deploy writes again, and the three asset lists. Any other attribute stays as its last writer left it. To clear one, see [Removing a per-repo override](/sample-autonomous-cloud-coding-agents/customizing/per-repo-overrides#removing-a-per-repo-override).
 
@@ -104,7 +103,6 @@ interface RepoConfig {
   compute_type?: string;
   runtime_arn?: string;
   model_id?: string;
-  max_turns?: number;
   max_budget_usd?: number;
   memory_token_budget?: number;
   system_prompt_overrides?: string;
@@ -122,7 +120,7 @@ From lowest to highest priority:
 
 1. **Platform defaults** (CDK stack props)
 2. **Per-repo config** (`RepoConfig` from Blueprint)
-3. **Per-task overrides** (API request fields, e.g. `max_turns`)
+3. **Per-task overrides** (API request fields, e.g. `max_budget_usd`)
 
 ### Platform defaults
 
@@ -131,7 +129,6 @@ From lowest to highest priority:
 | `compute_type` | First deployed backend (`agentcore` with legacy context) | Ordered `DEPLOYED_COMPUTE_TYPE` list on the orchestrator; `ComputeTypes`, `ComputeSubstrate` and `ComputeDeploymentMode` outputs for CLI discovery |
 | `runtime_arn` | Stack-level env var | CDK stack props |
 | `model_id` | `global.anthropic.claude-opus-5-5` | injected by the stack as `ANTHROPIC_MODEL` from `bedrockGeoRegion`; `agent/src/config.py` holds the no-env fallback — see [Model configuration](/sample-autonomous-cloud-coding-agents/developer-guide/model-configuration) |
-| `max_turns` | 100 | Platform constant |
 | `max_budget_usd` | None (unlimited) | No platform default by design — a global ceiling would kill long tasks mid-change. Set a per-repo default with Blueprint `agent.maxBudgetUsd` (`0.01`–`100`, validated at synth) or per task with `--max-budget` / `max_budget_usd`. See [Per-repo overrides](/sample-autonomous-cloud-coding-agents/customizing/per-repo-overrides) for the complete list of surfaces a budget can come from |
 | `memory_token_budget` | 2000 | Platform constant (`DEFAULT_MEMORY_TOKEN_BUDGET` in `cdk/src/handlers/shared/memory.ts`). Set a per-repo value with Blueprint `agent.memoryTokenBudget` (a positive integer, validated at synth); there is no per-task override |
 | `github_token_secret_arn` | Stack-level secret | CDK stack props |
@@ -147,7 +144,7 @@ The orchestrator reads `RepoConfig` at task time. Each pipeline step consumes sp
 | `admission-control` | `status` (defense-in-depth) |
 | `hydrate-context` | `github_token_secret_arn`, `system_prompt_overrides`, `memory_token_budget` |
 | `pre-flight` | `github_token_secret_arn` |
-| `start-session` | `compute_type`, `runtime_arn`, `model_id`, `max_turns`, `max_budget_usd` |
+| `start-session` | `compute_type`, `runtime_arn`, `model_id`, `max_budget_usd` |
 | `await-agent-completion` | `poll_interval_ms` |
 | Custom steps | `custom_steps[].config` |
 
@@ -159,7 +156,7 @@ Blueprints customize the orchestrator pipeline through three progressively power
 
 ### Layer 1: Parameterized strategies
 
-Select and configure built-in step implementations without writing code. Set `compute.type`, `agent.modelId`, `agent.maxTurns`, and other Blueprint props. (The only pipeline-stage override available today is `pipeline.pollIntervalMs`.)
+Select and configure built-in step implementations without writing code. Set `compute.type`, `agent.modelId`, `agent.maxBudgetUsd`, and other Blueprint props. (The only pipeline-stage override available today is `pipeline.pollIntervalMs`.)
 
 ### Layer 2: Lambda-backed custom steps (planned)
 
@@ -261,7 +258,7 @@ Configurations can become stale as repos evolve. The platform supports re-onboar
 | On major change | GitHub webhook detects significant changes in default branch | Automated, event-driven |
 | Periodic | EventBridge scheduled re-analysis | Safety net for gradual drift |
 
-**What gets re-onboarded:** Container image (rebuilt with updated deps), system prompt and rules (re-discovered from repo files), tool profile, and blueprint config (turn limits, model selection).
+**What gets re-onboarded:** Container image (rebuilt with updated deps), system prompt and rules (re-discovered from repo files), tool profile, and blueprint config (cost budget, model selection).
 
 **What is preserved:** Long-term memory (repo knowledge, episodes, review rules) persists across re-onboarding. The memory consolidation strategy handles contradictions. Webhook integrations are also preserved.
 

@@ -431,7 +431,7 @@ Three DynamoDB tables back the orchestrator: one for task state, one for the aud
 | `execution_id` | String? | Durable execution ID |
 | `pr_url` | String? | PR URL (set during finalization) |
 | `error_message` | String? | Error reason if FAILED |
-| `max_budget_usd` | Number? | Cost budget (per-task overrides per-repo default) |
+| `max_budget_usd` | Number? | Explicit task budget. If absent, the orchestrator sends the repository budget or $25 to the agent. |
 | `model_id` | String? | Foundation model ID |
 | `prompt_version` | String | System prompt hash for evaluation correlation |
 | `blueprint_config` | Map? | Snapshot of `RepoConfig` at task creation |

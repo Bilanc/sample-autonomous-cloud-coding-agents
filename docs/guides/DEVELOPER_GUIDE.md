@@ -232,9 +232,9 @@ Token ratio 1.169; cost ratio 1.169 — identical. **The per-token rate is uncha
 | Per task, REST | `max_budget_usd` in the `POST /v1/tasks` body | Works |
 | Local batch only | `MAX_BUDGET_USD` shell env, when running `entrypoint.py` directly | Works locally; **ignored** by the deployed AgentCore **server** mode, which reads the budget from the `/invocations` JSON body |
 | Per repo, Blueprint | `agent.maxBudgetUsd` on the repo's `Blueprint` construct | Works — persisted to `RepoTable.max_budget_usd`; same `0.01`–`100` range as the CLI, validated at CDK synth so an out-of-range value cannot deploy. See [Per-repo overrides](./USER_GUIDE.md#per-repo-overrides). |
-| Platform default | — | None by design: **unset means unlimited** |
+| Platform default | $25 per task | The orchestrator uses this when neither the task nor the repository specifies a budget. |
 
-**Per-task runtime budgets are unlimited by default.** Because no platform-wide per-task runtime ceiling applies, the documented mitigation for cost is choosing a lighter-token model rather than relying only on a cap:
+You can also reduce cost by selecting a less expensive model.
 
 - **Per repo:** Blueprint `agent.modelId` — no code change, no agent redeploy. Prefix it with the geography the stack grants, read from its `BedrockGeoRegion` output. Synth accepts only the `<geo>.<model>` ID form, with the deployment's geography and a granted model: a bare ID, an ARN, another geography's prefix (a `us.` prefix on a `global` deployment is granted nothing) or a model outside the grant list fails it. `bgagent repo onboard --model` refuses the same values.
 - **Per task:** `model_id` in the task payload
@@ -404,7 +404,7 @@ The `--local-events` flag connects the agent container to DynamoDB Local on the 
 | Variable | Default | Description |
 |---|---|---|
 | `ANTHROPIC_MODEL` | `global.anthropic.claude-opus-5-5` | Bedrock inference-profile ID for the main coding model |
-| `MAX_BUDGET_USD` | | Spending budget for local batch runs only (production uses the API field) |
+| `MAX_BUDGET_USD` | `25` | Spending budget in USD for local runs. The AgentCore server reads the budget from the request. |
 | `DRY_RUN` | | Set to `1` to validate and print the length and hash of the prompts without running the agent |
 
 For the full list, see `agent/README.md`. For how the model default is layered, overridden, and priced, see [Model configuration](./DEVELOPER_GUIDE.md#model-configuration).

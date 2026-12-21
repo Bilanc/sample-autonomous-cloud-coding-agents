@@ -94,7 +94,7 @@ curl -X POST "$API_URL/tasks" \
 | `task_description` | string | is required | Free-text task description |
 | `pr_number` | number | | PR number to iterate on or review (required for `coding/pr-iteration-v1` and `coding/pr-review-v1`) |
 | `workflow_ref` | string | No | Workflow selector `<id>[@<constraint>]` (e.g. `coding/new-task-v1`). Replaces the retired `task_type`. Omitted ⇒ `default/agent-v1`, which requires `task_description` (an `issue_number` alone is answered `400`). For a task that changes the repository and opens a pull request, send `coding/new-task-v1`. |
-| `max_budget_usd` | number | No | Spending budget in USD (0.01–100). If omitted, the repo's Blueprint budget applies when set. |
+| `max_budget_usd` | number | No | Spending budget in USD (0.01–100). If omitted, the orchestrator uses the repository budget or $25. |
 
 **Content screening:** Task descriptions are automatically screened by Amazon Bedrock Guardrails for prompt injection before the task is created. If content is blocked, you receive a `400 VALIDATION_ERROR` ("Task description was blocked by content policy.")  - revise the description and retry. If the screening service is temporarily unavailable, you receive a `503` error  - retry after a short delay. For PR workflows (`coding/pr-iteration-v1`, `coding/pr-review-v1`), the PR content (title, body, branch names, comment authors and bodies, rendered review paths, and diff) is also screened during context hydration; if blocked, the task transitions to `FAILED`.
 

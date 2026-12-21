@@ -115,7 +115,7 @@ bgagent submit \
   --repo <owner/repo>          GitHub repository (required)
   --issue <number>             GitHub issue number
   --task <description>         Task description
-  --max-budget <dollars>       Maximum cost budget in USD (0.01-100)
+  --max-budget <dollars>       Task budget in USD (0.01-100). Defaults to the repository budget, or $25 if none is set.
   --idempotency-key <key>      Deduplication key
   --wait                       Wait for task to complete
   --output <text|json>         Output format (default: text)

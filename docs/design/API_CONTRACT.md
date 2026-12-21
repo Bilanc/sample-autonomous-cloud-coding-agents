@@ -91,7 +91,7 @@ Creates a new task. The orchestrator runs admission control, context hydration, 
 | `workflow_ref` | String | No | Workflow selector `<id>[@<constraint>]` (e.g. `coding/new-task-v1`). Replaces `task_type` (#248). Omitted ⇒ the platform default workflow (`default/agent-v1`) is resolved. |
 | `pr_number` | Number | No | PR to iterate on or review. Required when the resolved workflow is a pull-request workflow (`coding/pr-iteration-v1`, `coding/pr-review-v1`). |
 | `model_id` | String | No | One of the deployment's models, as Bedrock invokes it (`<geo>.<model-id>`, the `BedrockModelIds` output with its `BedrockGeoRegion` prefix). Runs this task on it instead of the repo's model. 400 for any model the stack does not grant, and for a repo that runs on AgentCore with its own runtime (Blueprint `runtime_arn`), whose model is its Blueprint's (a `runtime_arn` left on a repo moved to ECS or MicroVM does not count). Checked after the idempotency replay, so a retry returns its task even once the model is withdrawn |
-| `max_budget_usd` | Number | No | Task budget in USD (0.01–100). Overrides the repository budget. If neither is set, no budget applies. |
+| `max_budget_usd` | Number | No | Task budget in USD (0.01–100). Overrides the repository budget. If neither is set, the orchestrator uses $25. |
 | `attachments` | Array | No | Multi-modal attachments (see below) |
 
 **Migration from `task_type` (#248):** `task_type` was removed (no alias). Map
@@ -256,6 +256,8 @@ Returns full details of a task. Users can only access their own tasks.
   }
 }
 ```
+
+`max_budget_usd` shows the explicit task override. When it is `null`, the orchestrator uses the repository budget or $25.
 
 `issue_title` is the GitHub issue's title, stored when the issue is read at hydration (at most 256 characters). It is `null` until then, for tasks without an issue, and on records written before the field existed. It is for display only.
 

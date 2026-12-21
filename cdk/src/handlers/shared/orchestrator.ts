@@ -36,7 +36,7 @@ import { parseRef } from './registry/ref';
 import { RegistryResolutionError, type ResolvedAsset } from './registry/types';
 import { loadRepoConfig, type BlueprintConfig, type ComputeType } from './repo-config';
 import { resolveUrlAttachments } from './resolve-url-attachments';
-import { APPROVAL_GATE_CAP_MAX, APPROVAL_GATE_CAP_MIN, type AgentAttachmentPayload, type AttachmentRecord, type TaskRecord } from './types';
+import { APPROVAL_GATE_CAP_MAX, APPROVAL_GATE_CAP_MIN, MAX_BUDGET_USD_DEFAULT, type AgentAttachmentPayload, type AttachmentRecord, type TaskRecord } from './types';
 import { makeClient, makeDocClient } from './ua';
 import { computeTtlEpoch } from './validation';
 
@@ -665,9 +665,6 @@ export async function hydrateAndTransition(task: TaskRecord, blueprintConfig?: B
     });
   }
 
-  // max_budget_usd uses 2-tier override (no platform default — absent means unlimited).
-  const effectiveBudget = task.max_budget_usd ?? blueprintConfig?.max_budget_usd;
-
   // Warn if a persisted approval_gate_cap is present but not a valid integer
   // in [APPROVAL_GATE_CAP_MIN, APPROVAL_GATE_CAP_MAX].
   // The payload block below silently omits invalid values (rather than
@@ -852,7 +849,7 @@ export async function hydrateAndTransition(task: TaskRecord, blueprintConfig?: B
     ...(task.channel_metadata?.orchestration_merge_branches
       && { merge_branches: parseMergeBranches(task.channel_metadata.orchestration_merge_branches) }),
     ...(task.task_description && { prompt: task.task_description }),
-    ...(effectiveBudget !== undefined && { max_budget_usd: effectiveBudget }),
+    max_budget_usd: task.max_budget_usd ?? blueprintConfig?.max_budget_usd ?? MAX_BUDGET_USD_DEFAULT,
     // Only include when true so the agent's ``inp.get("trace", False)``
     // default semantics remain the no-op path. Keeps the wire payload
     // slim for the common non-trace case.

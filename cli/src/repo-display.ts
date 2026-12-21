@@ -27,6 +27,7 @@ import type { GithubTokenSecretSource } from './github-token';
 import { geoPrefixOf } from './model-id';
 import { redactSecretArn } from './operator-context';
 import { RepoConfigRow } from './repo-lookup';
+import { MAX_BUDGET_USD_DEFAULT } from './types';
 
 export type FieldSource = 'blueprint' | 'platform';
 
@@ -170,9 +171,7 @@ export function formatRepoConfigForDisplay(
       runtime_arn: compute.compute_available && compute.compute_type === 'agentcore'
         ? config.runtime_arn ?? platform.runtimeArn ?? undefined : undefined,
       model_id: config.model_id ?? platformDefaultModelId(platform.bedrockGeoRegion),
-      max_budget_usd: config.max_budget_usd !== undefined
-        ? String(config.max_budget_usd)
-        : 'unlimited',
+      max_budget_usd: String(config.max_budget_usd ?? MAX_BUDGET_USD_DEFAULT),
       memory_token_budget: config.memory_token_budget ?? PLATFORM_REPO_DEFAULTS.memory_token_budget,
       poll_interval_ms: config.poll_interval_ms ?? PLATFORM_REPO_DEFAULTS.poll_interval_ms,
       approval_gate_cap: config.approval_gate_cap ?? PLATFORM_REPO_DEFAULTS.approval_gate_cap,
@@ -222,9 +221,7 @@ export function buildRepoShowLines(display: RepoConfigDisplay): RepoShowLine[] {
     },
     {
       key: 'max_budget_usd',
-      text: display.field_sources.max_budget_usd === 'blueprint'
-        ? `${display.effective.max_budget_usd} (per-blueprint override)`
-        : '(platform default) unlimited',
+      text: formatSourcedValue(display.effective.max_budget_usd, display.field_sources.max_budget_usd),
     },
     {
       key: 'memory_token_budget',

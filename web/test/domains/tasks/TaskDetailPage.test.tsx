@@ -153,7 +153,7 @@ describe('TaskDetailPage', () => {
     expect(request.getByText('Off: keeps 200 characters')).toBeInTheDocument();
   });
 
-  it('says when the budget is left to the repository', async () => {
+  it('shows when the task has no budget override', async () => {
     // Given a task with no spending limit of its own
     const task = mockData.tasks.find((t) => t.task_id === MOCK_IDS.running)!;
     Object.assign(task, { max_budget_usd: null });
@@ -162,8 +162,8 @@ describe('TaskDetailPage', () => {
     renderRoute(`/tasks/${MOCK_IDS.running}`);
     fireEvent.click(await screen.findByRole('button', { name: /Settings and details/ }));
 
-    // Then the spending limit shows the repository default
-    expect(screen.getByText('Repository default')).toBeInTheDocument();
+    // Then the console avoids guessing the budget that applied to the task
+    expect(screen.getByText('No task override')).toBeInTheDocument();
   });
 
   it('shows a failed run that opened no pull request as a failure, with Try again', async () => {

@@ -168,6 +168,7 @@ describe('buildRepoShowLines', () => {
     const cedar = lines.find((l) => l.key === 'cedar_policies');
 
     expect(compute?.text).toBe('(platform default) agentcore');
+    expect(lines.find((line) => line.key === 'max_budget_usd')?.text).toBe('(platform default) 25');
     expect(cedar).toBeUndefined();
   });
 

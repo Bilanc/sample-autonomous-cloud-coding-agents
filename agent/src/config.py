@@ -641,6 +641,10 @@ def build_config(
                 log("ERROR", f"Attachment[{i}] validation failed: {e}")
                 raise ValueError(f"Attachment[{i}] validation failed: {e}") from e
 
+    # Local runs and direct invocations can bypass the orchestrator.
+    if max_budget_usd is None:
+        max_budget_usd = SHARED_CONSTANTS["max_budget_usd"]["default"]
+
     return TaskConfig(
         repo_url=resolved_repo_url,
         issue_number=resolved_issue_number,

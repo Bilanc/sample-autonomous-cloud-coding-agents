@@ -36,6 +36,7 @@ import {
   DEFAULT_CODING_WORKFLOW_ID,
   INITIAL_APPROVALS_MAX_ENTRIES,
   INITIAL_APPROVALS_MAX_ENTRY_LENGTH,
+  MAX_BUDGET_USD_DEFAULT,
   MAX_BUDGET_USD_MAX,
   MAX_BUDGET_USD_MIN,
   MICROVM_SLEEP_AFTER_S_DEFAULT,
@@ -68,7 +69,7 @@ export function makeSubmitCommand(): Command {
     .option('--repo <owner/repo>', 'GitHub repository (owner/repo). Required unless --workflow selects a repo-less workflow (e.g. knowledge/web-research-v1).')
     .option('--issue <number>', 'GitHub issue number', parseInt)
     .option('--task <description>', 'Task description')
-    .option('--max-budget <dollars>', 'Maximum budget in USD (0.01-100)', parseFloat)
+    .option('--max-budget <dollars>', `Task budget in USD (0.01-100). Defaults to the repository budget, or $${MAX_BUDGET_USD_DEFAULT} if none is set.`, parseFloat)
     .option('--pr <number>', 'PR number to iterate on (selects the coding/pr-iteration-v1 workflow)', parseInt)
     .option('--review-pr <number>', 'PR number to review (selects the coding/pr-review-v1 workflow)', parseInt)
     .option(

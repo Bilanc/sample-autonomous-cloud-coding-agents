@@ -206,7 +206,7 @@ function TaskSettings({ task }: { task: TaskDetail }) {
       headerDescription="What it was asked to do, its spending limit, and where it worked."
       headerInfo={(
         <InfoTip about="Settings and details">
-          If you leave the spending limit empty, the task uses the repository's default budget.
+          A task budget takes priority over the repository budget. If neither is set, the platform default applies.
         </InfoTip>
       )}
     >
@@ -230,7 +230,7 @@ function TaskSettings({ task }: { task: TaskDetail }) {
             },
             { label: 'Repository', value: task.repo ? <RouterLink href={repoHref(task.repo)}>{task.repo}</RouterLink> : '-' },
             { label: 'Started from', value: SOURCE_LABEL[task.channel_source] ?? task.channel_source },
-            { label: 'Spending limit', value: task.max_budget_usd ? formatCost(task.max_budget_usd) : 'Repository default' },
+            { label: 'Spending limit', value: task.max_budget_usd ? formatCost(task.max_budget_usd) : 'No task override' },
             {
               label: 'Full details',
               value: task.trace ? 'On: keeps up to 4 KB of each command and output' : 'Off: keeps 200 characters',

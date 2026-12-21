@@ -61,13 +61,19 @@ describe('NewTaskPage', () => {
     await waitFor(() => expect(mockData.tasks.at(-1)).toMatchObject({ repo: 'acme/infra', issue_number: 42, task_description: null }));
   });
 
-  it('always asks for the coding workflow, so an issue-only task opens a pull request', async () => {
+  it('leaves the budget to the server when submitting a coding task without an override', async () => {
+    // Given an issue with no task budget
     let body: unknown;
     server.events.on('request:start', async ({ request }) => {
       if (request.method === 'POST') body = await request.clone().json();
     });
     renderRoute('/tasks/new?repo=acme%2Finfra&issue=7');
-    fireEvent.click(await screen.findByRole('button', { name: 'Start task' }));
+
+    // When the user starts the task without changing the spending limit
+    expect(await screen.findByText('Leave blank to use the repository budget, or $25 if none is set.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start task' }));
+
+    // Then the console selects the coding workflow without overriding the repository budget
     await waitFor(() => expect(body).toEqual({ repo: 'acme/infra', workflow_ref: 'coding/new-task-v1', issue_number: 7 }));
     server.events.removeAllListeners();
   });

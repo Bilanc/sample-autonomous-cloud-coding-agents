@@ -43,6 +43,7 @@ import { LINEAR_VAULT_CUSTOM_PARAMS_FOR_TEST } from '../src/linear-vault';
 import {
   APPROVAL_TIMEOUT_S_MAX,
   APPROVAL_TIMEOUT_S_MIN,
+  MAX_BUDGET_USD_DEFAULT,
   MAX_BUDGET_USD_MAX,
   MAX_BUDGET_USD_MIN,
 } from '../src/types';
@@ -67,7 +68,7 @@ describe('CLI constants parity with contracts/constants.json', () => {
     ),
   ) as {
     approval_timeout_s: { min: number; max: number; default: number };
-    max_budget_usd: { min: number; max: number };
+    max_budget_usd: { min: number; max: number; default: number };
     monthly_budgets: {
       config_period: string;
       config_record_type: string;
@@ -98,9 +99,18 @@ describe('CLI constants parity with contracts/constants.json', () => {
     );
   });
 
-  test('max_budget_usd bounds match the contract', () => {
-    expect(MAX_BUDGET_USD_MIN).toBe(contracts.max_budget_usd.min);
-    expect(MAX_BUDGET_USD_MAX).toBe(contracts.max_budget_usd.max);
+  test('task budget bounds and default match the contract', () => {
+    // Given the allowed budget range and default
+    const budget = contracts.max_budget_usd;
+
+    // When the CLI describes the task budget
+    const option = makeSubmitCommand().options.find((o) => o.long === '--max-budget');
+
+    // Then the bounds and fallback match the platform settings
+    expect(MAX_BUDGET_USD_MIN).toBe(budget.min);
+    expect(MAX_BUDGET_USD_MAX).toBe(budget.max);
+    expect(MAX_BUDGET_USD_DEFAULT).toBe(budget.default);
+    expect(option?.description).toContain(`repository budget, or $${budget.default} if none is set`);
   });
 
   test('monthly budget storage and alert constants match the contract', () => {

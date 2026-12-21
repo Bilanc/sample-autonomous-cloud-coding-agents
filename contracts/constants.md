@@ -52,7 +52,8 @@ JSON at TypeScript compile time via `resolveJsonModule`.
   },
   "max_budget_usd": {
     "min": 0.01,
-    "max": 100
+    "max": 100,
+    "default": 25
   },
   "monthly_budgets": {
     "config_period": "CONFIG",
@@ -110,6 +111,8 @@ JSON at TypeScript compile time via `resolveJsonModule`.
   `bgagent submit --max-budget` (#258).
 - **`max_budget_usd.max`** — ceiling for `max_budget_usd` ($100). Same
   two consumers as `min`.
+- **`max_budget_usd.default`** — $25 per task when neither the task nor
+  the repository specifies a budget. Direct harness runs use the same default.
 - **`monthly_budgets`** — the DynamoDB key prefixes, config index, rollup
   retention, alert thresholds, and claim-marker names shared by the CDK
   admission/rollup path and the operator CLI. CDK reads this object directly.

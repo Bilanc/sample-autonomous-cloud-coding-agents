@@ -941,3 +941,6 @@ export const MAX_BUDGET_USD_MIN = 0.01;
 /** Maximum allowed max_budget_usd ($100).
  *  Sourced from ``contracts/constants.json`` via cdk types.ts (#258). */
 export const MAX_BUDGET_USD_MAX = 100;
+
+/** Per-task budget when neither the task nor the repository specifies one. */
+export const MAX_BUDGET_USD_DEFAULT = 25;

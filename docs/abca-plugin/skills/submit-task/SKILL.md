@@ -101,7 +101,7 @@ bgagent submit \
 - `--pr N` — PR number (`coding/pr-iteration-v1`)
 - `--review-pr N` — PR number (`coding/pr-review-v1`)
 - `--workflow coding/foo-v1` — Explicit workflow override (optional)
-- `--max-budget N` — USD cost limit ($0.01-$100)
+- `--max-budget N` — Task budget in USD ($0.01–$100). If omitted, ABCA uses the repository budget or $25.
 - `--idempotency-key KEY` — Deduplication key for safe retries
 - `--trace` — Enable detailed tracing (4 KB preview cap + full NDJSON trajectory upload to S3)
 - `--wait` — Poll until terminal status

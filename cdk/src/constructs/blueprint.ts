@@ -112,9 +112,8 @@ export interface BlueprintProps {
     /**
      * Default cost budget in USD for tasks against this repo (#748).
      *
-     * A per-task ``max_budget_usd`` (REST) / ``--max-budget`` (CLI) wins over
-     * this value; when neither is set NO budget applies (there is no platform
-     * default — unset means unlimited, deliberately).
+     * A task's ``max_budget_usd`` overrides this value. When both are absent,
+     * the orchestrator applies the platform default.
      *
      * Must be in ``[0.01, 100]`` — the same range the task-submit path
      * enforces, so a per-repo default cannot be a value a per-task override
@@ -275,7 +274,7 @@ export class Blueprint extends Construct {
   /**
    * Per-repo cost budget in USD from the agent.maxBudgetUsd prop (#748),
    * exposed for inspection. Undefined when the blueprint did not configure
-   * one — there is no platform default, so unset means unlimited.
+   * one. The orchestrator resolves the effective budget at task start.
    */
   public readonly maxBudgetUsd?: number;
 
@@ -612,9 +611,6 @@ class ApprovalGateCapValidation implements IValidation {
  * ``contracts/constants.json``, the SAME source the task-submit path validates
  * a per-task ``max_budget_usd`` against — so a blueprint cannot persist a
  * per-repo default that a per-task override of the same value would reject.
- * Out-of-range fails at synth rather than deploying a budget the agent would
- * then act on. ``undefined`` is allowed: there is no platform default, and
- * unset deliberately means unlimited.
  *
  * Fractional values ARE valid (unlike ``approvalGateCap``) — a budget is
  * dollars-and-cents, and the minimum is one cent.

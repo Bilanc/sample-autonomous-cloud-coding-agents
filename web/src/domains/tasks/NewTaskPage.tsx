@@ -258,16 +258,16 @@ export function NewTaskPage() {
               {mode !== 'linear' && (
                 <ExpandableSection
                   headerText="Spending limit and details (optional)"
-                  headerDescription="Leave empty to use the repository's settings."
+                  headerDescription={`Leave blank to use the repository budget, or $${BUDGET_LIMIT_USD.default} if none is set.`}
                   defaultExpanded={!!(maxBudget || fullDetails)}
                 >
                   <SpaceBetween size="m">
                     <FormField
                       label="Spending limit (USD)"
-                      description={`The agent stops once the task has cost this much, $${BUDGET_LIMIT_USD.min}–$${BUDGET_LIMIT_USD.max}.`}
+                      description={`The agent checks spending after each response. Enter $${BUDGET_LIMIT_USD.min}–$${BUDGET_LIMIT_USD.max}.`}
                       errorText={shown.maxBudget}
                     >
-                      <Input value={maxBudget} inputMode="decimal" placeholder="Repository default" onChange={({ detail }) => setMaxBudget(detail.value)} />
+                      <Input value={maxBudget} inputMode="decimal" placeholder="Optional" onChange={({ detail }) => setMaxBudget(detail.value)} />
                     </FormField>
                     <Checkbox
                       checked={fullDetails}

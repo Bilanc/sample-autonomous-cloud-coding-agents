@@ -174,7 +174,7 @@ describe('hydrateAndTransition', () => {
     expect(payload.hydrated_context).toBeDefined();
   });
 
-  test('sends no default turn limit or budget to the agent', async () => {
+  test('defaults to a $25 budget without a turn limit', async () => {
     // Given a task without any configured limits
     mockDdbSend.mockResolvedValue({});
     mockHydrateContext.mockResolvedValueOnce(mockHydratedContext);
@@ -182,9 +182,9 @@ describe('hydrateAndTransition', () => {
     // When the orchestrator prepares the invocation
     const payload = await hydrateAndTransition(baseTask as any);
 
-    // Then neither limit is added by default
+    // Then the agent receives the platform budget alone
+    expect(payload.max_budget_usd).toBe(25);
     expect(payload).not.toHaveProperty('max_turns');
-    expect(payload).not.toHaveProperty('max_budget_usd');
   });
 
   test('threads trace: true into the agent payload when set on the task record', async () => {
@@ -1103,6 +1103,7 @@ describe('hydrateAndTransition with blueprint config', () => {
   test.each([
     { taskBudget: undefined, expectedBudget: 3 },
     { taskBudget: 1.5, expectedBudget: 1.5 },
+    { taskBudget: 40, expectedBudget: 40 },
   ])('forwards the effective budget ($expectedBudget) without stored turn limits', async ({ taskBudget, expectedBudget }) => {
     // Given existing task and repo records containing turn limits
     mockDdbSend.mockResolvedValue({});

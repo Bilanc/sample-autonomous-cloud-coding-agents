@@ -17,6 +17,8 @@
  *  SOFTWARE.
  */
 
+import sharedConstants from '../../../../contracts/constants.json';
+
 /**
  * REST API wire types used by the console.
  *
@@ -352,14 +354,13 @@ export interface CreateTaskRequest {
   readonly workflow_ref: string;
   readonly issue_number?: number;
   readonly task_description?: string;
-  /** Omitted: the repository's setting, else no spending limit. */
+  /** Omit to use the repository budget or the platform default. */
   readonly max_budget_usd?: number;
   /** Keep up to 4 KB of each command and its output instead of 200 characters. */
   readonly trace?: boolean;
 }
 
-/** Mirrors `max_budget_usd` in contracts/constants.json. */
-export const BUDGET_LIMIT_USD = { min: 0.01, max: 100 } as const;
+export const BUDGET_LIMIT_USD = sharedConstants.max_budget_usd;
 
 /**
  * Clone → build → open a pull request. Mirrors `DEFAULT_CODING_WORKFLOW_ID` in the CLI,

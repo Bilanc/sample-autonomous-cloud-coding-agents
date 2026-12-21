@@ -230,7 +230,7 @@ Blueprints can configure per-repository settings that override platform defaults
 | `compute_type` | Compute strategy (`agentcore`, `ecs`, or `lambda-microvm`) | `agentcore` |
 | `runtime_arn` | AgentCore runtime ARN override | Platform default |
 | `model_id` | Bedrock inference-profile ID (geo-prefixed, matching the deployment's `bedrockGeoRegion`) | `global.anthropic.claude-opus-5-5` |
-| `max_budget_usd` | Default cost budget in USD per task, `0.01`–`100` (Blueprint `agent.maxBudgetUsd`) | None (unlimited) |
+| `max_budget_usd` | Default cost budget in USD per task, `0.01`–`100` (Blueprint `agent.maxBudgetUsd`) | $25 |
 | `memory_token_budget` | Token budget for the memory context (repository knowledge and past task episodes) loaded into the agent's prompt; a positive integer (Blueprint `agent.memoryTokenBudget`) | 2000 |
 | `system_prompt_overrides` | Additional system prompt instructions | None |
 | `github_token_secret_arn` | Per-repo GitHub token (Secrets Manager ARN) | Platform default |
@@ -238,7 +238,7 @@ Blueprints can configure per-repository settings that override platform defaults
 
 > `lambda-microvm` is **experimental** and requires operator setup (a re-bootstrap to policy bundle ≥ 1.9.0 and a supported Region) before a repo can select it. Keep production repos on `agentcore` or `ecs` — see the [Deployment guide](./DEPLOYMENT_GUIDE.md#lambda-microvms-backend-experimental).
 
-A task’s `--max-budget` (CLI) or `max_budget_usd` (API) overrides the repository’s Blueprint budget. If neither is set, the task has no spending limit.
+A task’s `--max-budget` (CLI) or `max_budget_usd` (API) overrides the repository’s Blueprint budget. If neither is set, the orchestrator sends a $25 budget for the task.
 
 `memory_token_budget` has no per-task override: the value in the repository's record applies to every task on it, and the platform default (2000) applies to a repository whose record has none. The budget trims what context hydration retrieves from memory (at most five knowledge records and three episodes); it does not retrieve more. A value that is not a positive integer fails at CDK synth. `bgagent repo show <owner/repo>` prints the value in effect.
 
@@ -278,9 +278,9 @@ Every place a per-task runtime budget can come from:
 | Per task, REST | `max_budget_usd` in the `POST /v1/tasks` body | One task | Same `0.01`–`100` range, validated server-side |
 | Per repo, Blueprint | `agent.maxBudgetUsd` on the repo's `Blueprint` construct | Every task on that repo | Persisted to `RepoTable.max_budget_usd`; same `0.01`–`100` range, enforced at CDK synth so an out-of-range value cannot deploy |
 | Local batch runs | `MAX_BUDGET_USD` shell env | One local run | **Local `entrypoint.py` batch mode only.** The deployed AgentCore **server** mode ignores this variable — it reads the budget from the `/invocations` request body, so setting it on the runtime has no effect |
-| Platform-wide per-task default | — | — | **None exists.** Unset means unlimited (see below) |
+| Platform default | $25 | Each task | Applies when neither the task nor the repository specifies a budget. Local runs also default to $25. |
 
-The two that apply to a deployed task resolve in this order: **per-task value wins, then the repo's Blueprint default, then no budget at all.** A mid-task Blueprint edit does not move a running task's budget.
+The orchestrator uses the task budget first, then the repository budget, then $25. A mid-task Blueprint edit does not change a running task's budget.
 
 Administrators set the Blueprint default in the CDK stack:
 
@@ -292,13 +292,13 @@ new Blueprint(this, 'MyRepo', {
 });
 ```
 
-Run `bgagent repo show <owner/repo>` to see which value is in effect; the `max_budget_usd` line reads `(per-blueprint override)` when the repo pins one and `(platform default) unlimited` when it does not. Deleting `agent.maxBudgetUsd` from the Blueprint does not lift the budget: see [Removing a per-repo override](#removing-a-per-repo-override).
+Run `bgagent repo show <owner/repo>` to see the repository's budget and its source. To return to the $25 default, see [Removing a per-repo override](#removing-a-per-repo-override).
 
-### Per-task budgets are unlimited by default
+### How the budget stops a task
 
-To control spending during a task, set a budget on the task or its repository. Administrators can separately configure monthly user or team budgets to reject new tasks once spending reaches a threshold.
+The SDK checks estimated spend after each model call. It stops the task when the estimate reaches the budget, so the last call can take the total over budget.
 
-The documented escape hatch for cost is **choosing a lighter-token model** rather than relying on a cap:
+You can also reduce cost by selecting a less expensive model.
 
 - **Per repo:** Blueprint `agent.modelId` — no code change and no agent redeploy
 - **Per task:** `model_id` in the task payload
@@ -482,7 +482,7 @@ curl -X POST "$API_URL/tasks" \
 | `task_description` | string | is required | Free-text task description |
 | `pr_number` | number | | PR number to iterate on or review (required for `coding/pr-iteration-v1` and `coding/pr-review-v1`) |
 | `workflow_ref` | string | No | Workflow selector `<id>[@<constraint>]` (e.g. `coding/new-task-v1`). Replaces the retired `task_type`. Omitted ⇒ `default/agent-v1`, which requires `task_description` (an `issue_number` alone is answered `400`). For a task that changes the repository and opens a pull request, send `coding/new-task-v1`. |
-| `max_budget_usd` | number | No | Spending budget in USD (0.01–100). If omitted, the repo's Blueprint budget applies when set. |
+| `max_budget_usd` | number | No | Spending budget in USD (0.01–100). If omitted, the orchestrator uses the repository budget or $25. |
 
 **Content screening:** Task descriptions are automatically screened by Amazon Bedrock Guardrails for prompt injection before the task is created. If content is blocked, you receive a `400 VALIDATION_ERROR` ("Task description was blocked by content policy.")  - revise the description and retry. If the screening service is temporarily unavailable, you receive a `503` error  - retry after a short delay. For PR workflows (`coding/pr-iteration-v1`, `coding/pr-review-v1`), the PR content (title, body, branch names, comment authors and bodies, rendered review paths, and diff) is also screened during context hydration; if blocked, the task transitions to `FAILED`.
 
@@ -661,7 +661,7 @@ Created:     2026-04-01T00:39:51.271Z
 | `--review-pr` | PR number to review. Selects the `coding/pr-review-v1` workflow. The agent checks out the PR's branch, analyzes changes read-only, and posts structured review comments. |
 | `--workflow` | Workflow to run, as `<id>[@<constraint>]` (e.g. `coding/new-task-v1`). Overrides the workflow implied by `--pr`/`--review-pr`; without any of the three flags the CLI sends `coding/new-task-v1`. |
 | `--attachment` | Attach a local file or URL (repeatable). Local files ≤ 500 KB are sent inline, up to 3 MB in total; the other files use presigned upload. URLs are fetched during hydration. See [Attachments](#attachments) below. |
-| `--max-budget` | Maximum cost budget in USD (0.01–100). Overrides per-repo Blueprint default. No default limit. |
+| `--max-budget` | Maximum cost budget in USD (0.01–100). Overrides the repository budget. If neither is set, the default is $25. |
 | `--idempotency-key` | Idempotency key for deduplication. |
 | `--trace` | Enable detailed tracing: raises progress preview cap to 4 KB and uploads full NDJSON trajectory to S3 on completion. Download with `bgagent trace download`. |
 | `--approval-timeout` | Cedar HITL per-task approval timeout in seconds (default 300). A matching rule with its own `@approval_timeout_s` annotation still takes the minimum. See [Approval gates](#approval-gates-cedar-hitl). |

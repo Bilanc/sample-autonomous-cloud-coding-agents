@@ -185,7 +185,7 @@ platform default, and treat "add model X" as a separate, later change.
 | `compute_type` | Execution strategy | `agentcore` |
 | `runtime_arn` | AgentCore runtime override | Platform default |
 | `model_id` | AI model for tasks (inference profile ID) | Platform default (Opus 5.5, as `<BedrockGeoRegion>.anthropic.claude-opus-5-5`) |
-| `max_budget_usd` | Spending budget per task | Unlimited |
+| `max_budget_usd` | Spending budget per task | $25 |
 | `memory_token_budget` | Token budget for the memory context loaded into the agent's prompt | 2000 |
 | `system_prompt_overrides` | Custom system instructions | None |
 | `github_token_secret_arn` | Repo-specific GitHub token | Platform default |

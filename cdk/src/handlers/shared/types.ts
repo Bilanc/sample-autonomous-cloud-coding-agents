@@ -1643,3 +1643,6 @@ export const MAX_BUDGET_USD_MIN = sharedConstants.max_budget_usd.min;
 /** Maximum allowed `max_budget_usd` ($100).
  *  Sourced from ``contracts/constants.json`` (#258). */
 export const MAX_BUDGET_USD_MAX = sharedConstants.max_budget_usd.max;
+
+/** Per-task budget when neither the task nor its repository specifies one. */
+export const MAX_BUDGET_USD_DEFAULT = sharedConstants.max_budget_usd.default;

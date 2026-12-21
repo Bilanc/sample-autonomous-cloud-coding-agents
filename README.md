@@ -38,7 +38,7 @@ https://github.com/user-attachments/assets/7d7356fa-f9f6-43c4-a618-94b5aa4f3f16
 - **Faster cycle time** — tasks execute 24/7, no queue behind a human's calendar
 - **Consistent quality** — every run includes lint, tests, and policy checks by default
 - **Learns over time** — memory records task outcomes and per-repo learnings and feeds them into future runs
-- **Cost-controlled** — per-task budgets, concurrency limits, and Cedar policy enforcement built in
+- **Cost-controlled** — a $25 default budget per task, concurrency limits, and Cedar policy enforcement
 
 ## The Use Case
 

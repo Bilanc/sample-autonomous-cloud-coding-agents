@@ -9,7 +9,7 @@ Blueprints can configure per-repository settings that override platform defaults
 | `compute_type` | Compute strategy (`agentcore`, `ecs`, or `lambda-microvm`) | `agentcore` |
 | `runtime_arn` | AgentCore runtime ARN override | Platform default |
 | `model_id` | Bedrock inference-profile ID (geo-prefixed, matching the deployment's `bedrockGeoRegion`) | `global.anthropic.claude-opus-5-5` |
-| `max_budget_usd` | Default cost budget in USD per task, `0.01`–`100` (Blueprint `agent.maxBudgetUsd`) | None (unlimited) |
+| `max_budget_usd` | Default cost budget in USD per task, `0.01`–`100` (Blueprint `agent.maxBudgetUsd`) | $25 |
 | `memory_token_budget` | Token budget for the memory context (repository knowledge and past task episodes) loaded into the agent's prompt; a positive integer (Blueprint `agent.memoryTokenBudget`) | 2000 |
 | `system_prompt_overrides` | Additional system prompt instructions | None |
 | `github_token_secret_arn` | Per-repo GitHub token (Secrets Manager ARN) | Platform default |
@@ -17,7 +17,7 @@ Blueprints can configure per-repository settings that override platform defaults
 
 > `lambda-microvm` is **experimental** and requires operator setup (a re-bootstrap to policy bundle ≥ 1.9.0 and a supported Region) before a repo can select it. Keep production repos on `agentcore` or `ecs` — see the [Deployment guide](/sample-autonomous-cloud-coding-agents/getting-started/deployment-guide#lambda-microvms-backend-experimental).
 
-A task’s `--max-budget` (CLI) or `max_budget_usd` (API) overrides the repository’s Blueprint budget. If neither is set, the task has no spending limit.
+A task’s `--max-budget` (CLI) or `max_budget_usd` (API) overrides the repository’s Blueprint budget. If neither is set, the orchestrator sends a $25 budget for the task.
 
 `memory_token_budget` has no per-task override: the value in the repository's record applies to every task on it, and the platform default (2000) applies to a repository whose record has none. The budget trims what context hydration retrieves from memory (at most five knowledge records and three episodes); it does not retrieve more. A value that is not a positive integer fails at CDK synth. `bgagent repo show <owner/repo>` prints the value in effect.
 
@@ -57,9 +57,9 @@ Every place a per-task runtime budget can come from:
 | Per task, REST | `max_budget_usd` in the `POST /v1/tasks` body | One task | Same `0.01`–`100` range, validated server-side |
 | Per repo, Blueprint | `agent.maxBudgetUsd` on the repo's `Blueprint` construct | Every task on that repo | Persisted to `RepoTable.max_budget_usd`; same `0.01`–`100` range, enforced at CDK synth so an out-of-range value cannot deploy |
 | Local batch runs | `MAX_BUDGET_USD` shell env | One local run | **Local `entrypoint.py` batch mode only.** The deployed AgentCore **server** mode ignores this variable — it reads the budget from the `/invocations` request body, so setting it on the runtime has no effect |
-| Platform-wide per-task default | — | — | **None exists.** Unset means unlimited (see below) |
+| Platform default | $25 | Each task | Applies when neither the task nor the repository specifies a budget. Local runs also default to $25. |
 
-The two that apply to a deployed task resolve in this order: **per-task value wins, then the repo's Blueprint default, then no budget at all.** A mid-task Blueprint edit does not move a running task's budget.
+The orchestrator uses the task budget first, then the repository budget, then $25. A mid-task Blueprint edit does not change a running task's budget.
 
 Administrators set the Blueprint default in the CDK stack:
 
@@ -71,13 +71,13 @@ new Blueprint(this, 'MyRepo', {
 });
 ```
 
-Run `bgagent repo show <owner/repo>` to see which value is in effect; the `max_budget_usd` line reads `(per-blueprint override)` when the repo pins one and `(platform default) unlimited` when it does not. Deleting `agent.maxBudgetUsd` from the Blueprint does not lift the budget: see [Removing a per-repo override](#removing-a-per-repo-override).
+Run `bgagent repo show <owner/repo>` to see the repository's budget and its source. To return to the $25 default, see [Removing a per-repo override](#removing-a-per-repo-override).
 
-### Per-task budgets are unlimited by default
+### How the budget stops a task
 
-To control spending during a task, set a budget on the task or its repository. Administrators can separately configure monthly user or team budgets to reject new tasks once spending reaches a threshold.
+The SDK checks estimated spend after each model call. It stops the task when the estimate reaches the budget, so the last call can take the total over budget.
 
-The documented escape hatch for cost is **choosing a lighter-token model** rather than relying on a cap:
+You can also reduce cost by selecting a less expensive model.
 
 - **Per repo:** Blueprint `agent.modelId` — no code change and no agent redeploy
 - **Per task:** `model_id` in the task payload

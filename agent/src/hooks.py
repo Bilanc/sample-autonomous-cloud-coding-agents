@@ -1431,9 +1431,13 @@ async def post_tool_use_hook(
     tool_response = hook_input["tool_response"]
     output: dict = {"hookEventName": "PostToolUse"}
 
-    # A successful Bash pipeline can hide a failed connection in an earlier command.
-    _report_egress_denial(
-        tool_name, tool_response, progress=progress, may_have_failed=tool_name == "Bash"
+    _observe_tool_result(
+        tool_name,
+        tool_response,
+        progress=progress,
+        # A call that completed has not failed. Only a Bash command can hide
+        # a failure behind its exit status (``yarn build | tail``).
+        failed=None if tool_name == "Bash" else False,
     )
 
     findings: list[str] = []
@@ -1494,20 +1498,36 @@ async def post_tool_use_failure_hook(
         log("WARN", "PostToolUseFailure hook received non-dict input — ignoring")
         return {}
 
-    _report_egress_denial(
+    _observe_tool_result(
         hook_input.get("tool_name", "unknown"),
-        hook_input.get("error", ""),
+        str(hook_input.get("error", "")),
         progress=progress,
-        may_have_failed=True,
     )
     return {}
 
 
-def _report_egress_denial(
-    tool_name: str, response: Any, *, progress: Any, may_have_failed: bool
+def _observe_tool_result(
+    tool_name: str,
+    response: Any,
+    *,
+    progress: Any,
+    failed: bool | None = None,
 ) -> None:
-    """Report blocked connections without changing the tool result."""
-    egress_detected, host = detect_egress_denial(str(response))
+    """Show one tool result to the egress detector.
+
+    *response* is the response of a call that completed (PostToolUse) or the
+    error of a call that failed (PostToolUseFailure, which is what a failing
+    Bash command fires instead of PostToolUse). Best-effort observability.
+    When *failed* is ``False``, the detector latches no host.
+    """
+    text = response if isinstance(response, str) else str(response)
+
+    # Best-effort egress-denial detection. A blocked outbound connection
+    # (non-allowlisted host hitting the DNS Firewall, refused connection, name
+    # resolution failure) surfaces in the tool's stderr here. Emit an
+    # ``egress_denied`` blocker naming the host to allowlist. Observability
+    # only — never changes what the caller answers.
+    egress_detected, host = detect_egress_denial(text)
     if egress_detected:
         detail = (
             f"A connection to {host!r} was blocked"
@@ -1529,7 +1549,7 @@ def _report_egress_denial(
             host
             and not _LOOPBACK_HOST_RE.fullmatch(host)
             and str(tool_name) in _NETWORK_TOOLS
-            and may_have_failed
+            and failed is not False
         ):
             _record_blocker_reason("egress_denied", detail, host)
         _try_progress(

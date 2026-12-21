@@ -1313,7 +1313,10 @@ def _pieces_in(value: str, text: str) -> list[str]:
 
 
 class TestPostToolUseFailure:
-    """The CLI sends failed calls only to PostToolUseFailure."""
+    """A tool call that fails fires PostToolUseFailure and never PostToolUse
+    (for Bash: a non-zero exit, unless the CLI reads the status as an answer,
+    such as 1 from grep without a match), so the egress detector has to be
+    fed from that event as well."""
 
     def _callback(self, progress=None):
         engine = PolicyEngine(task_type="new_task", repo="owner/repo")
@@ -1381,7 +1384,7 @@ class TestPostToolUseFailure:
         "vary_command", [False, True], ids=["same-command", "different-commands"]
     )
     def test_repeated_failures_do_not_prompt_claude_to_stop(self, progress, vary_command):
-        # Given one command or several variants that fail with the same error
+        # Given the same error from one command or several variants
         callback = self._callback(progress)
         commands = [f"build target-{i}" if vary_command else "build" for i in range(6)]
         error = "Exit code 134\nFATAL ERROR: JavaScript heap out of memory"

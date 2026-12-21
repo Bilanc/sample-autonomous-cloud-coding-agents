@@ -994,8 +994,7 @@ class TestErrorResult:
             ),
         )
 
-        # cdk/src/handlers/shared/error-classifier.ts keys on this wrapper, and
-        # pipeline._resolve_overall_task_status on the subtype in it.
+        # The error classifier reads the subtype from this wrapper.
         assert run.result.error == "Agent session error (subtype='error_max_turns')"
 
     def test_several_reasons_are_all_kept(self, monkeypatch):

@@ -88,8 +88,7 @@ def _result_error_text(message: Any) -> str:
         return text
     subtype = getattr(message, "subtype", "unknown")
     text = f"Agent session error (subtype={subtype!r})"
-    # Not for the turn limit: its reason repeats the subtype, and the pipeline
-    # appends what the stuck guard saw, of which a reply quotes 200 characters.
+    # The CLI's turn-limit reason repeats the subtype.
     if subtype == "error_max_turns":
         return text
     errors = "; ".join(str(error) for error in getattr(message, "errors", None) or [])

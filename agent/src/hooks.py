@@ -7,8 +7,8 @@
   human decision, then resumes / denies per the user's input. See
   ``docs/design/CEDAR_HITL_GATES.md``.
 - PostToolUse: output scanner for secrets/PII.
-- PostToolUse and PostToolUseFailure: the egress-denial detector and the
-  stuck guard, which see every tool result, of a call that completed or failed.
+- PostToolUse and PostToolUseFailure: detect blocked outbound connections
+  in both completed tool results and errors.
 - Stop: between-turns hook dispatcher. Cancel → nudge → denial injection
   in that order (cancel-wins semantics). Each producer appends synthetic
   user-message strings that get reinjected via the SDK's
@@ -47,7 +47,6 @@ from policy import (
 from progress_writer import _generate_ulid
 from shared_constants import SHARED_CONSTANTS
 from shell import log, log_error_cw, redact_secrets
-from stuck_guard import StuckGuard
 
 if TYPE_CHECKING:
     from policy import PolicyEngine
@@ -214,11 +213,6 @@ def reset_blocker_reason() -> None:
     _LAST_BLOCKER_REASON = None
 
 
-# The pipeline appends this diagnostic to turn-limit errors. Successful
-# calls clear it as the repeated failures drop out of the window.
-_LAST_STUCK_SUMMARY: str | None = None
-
-
 def _screened(text: str) -> str:
     """Return *text* as it may be quoted outside the tool call it belongs to.
 
@@ -227,24 +221,6 @@ def _screened(text: str) -> str:
     text before cutting it.
     """
     return redact_secrets(scan_tool_output(text).redacted_content)
-
-
-def last_stuck_summary() -> str | None:
-    """Return the latched stuck-guard summary for the max_turns terminal reason.
-
-    The summary quotes a command and a piece of its output and ends up in the
-    task's error message. Both were screened before the guard cut them (see
-    ``_observe_tool_result``); the summary is screened once more here.
-    """
-    if not _LAST_STUCK_SUMMARY:
-        return _LAST_STUCK_SUMMARY
-    return _screened(_LAST_STUCK_SUMMARY)
-
-
-def reset_stuck_summary() -> None:
-    """Clear the stuck-summary latch (per-task, alongside the blocker latch)."""
-    global _LAST_STUCK_SUMMARY
-    _LAST_STUCK_SUMMARY = None
 
 
 def detect_egress_denial(text: str) -> tuple[bool, str | None]:
@@ -1424,7 +1400,6 @@ async def post_tool_use_hook(
     _hook_context: Any,
     *,
     trajectory: _TrajectoryWriter | None = None,
-    stuck_guard: StuckGuard | None = None,
     progress: Any = None,
 ) -> dict:
     """PostToolUse hook: screen tool output for secrets/PII.
@@ -1440,8 +1415,6 @@ async def post_tool_use_hook(
     present, an egress-denial signature in the tool output emits an
     ``egress_denied`` blocker event — best-effort observability, never
     alters the screening decision.
-
-    Record each result for the turn-limit summary when a guard is supplied.
     """
     _PASS_THROUGH: dict = {"hookSpecificOutput": {"hookEventName": "PostToolUse"}}
 
@@ -1458,15 +1431,9 @@ async def post_tool_use_hook(
     tool_response = hook_input["tool_response"]
     output: dict = {"hookEventName": "PostToolUse"}
 
-    _observe_tool_result(
-        tool_name,
-        hook_input.get("tool_input"),
-        tool_response,
-        progress=progress,
-        stuck_guard=stuck_guard,
-        # A call that completed has not failed. Only a Bash command can hide
-        # a failure behind its exit status (``yarn build | tail``).
-        failed=None if tool_name == "Bash" else False,
+    # A successful Bash pipeline can hide a failed connection in an earlier command.
+    _report_egress_denial(
+        tool_name, tool_response, progress=progress, may_have_failed=tool_name == "Bash"
     )
 
     findings: list[str] = []
@@ -1514,61 +1481,33 @@ async def post_tool_use_failure_hook(
     _tool_use_id: str | None,
     _hook_context: Any,
     *,
-    stuck_guard: StuckGuard | None = None,
     progress: Any = None,
 ) -> dict:
-    """PostToolUseFailure hook: show a failed tool call to the observers.
+    """PostToolUseFailure hook: check the error for a blocked connection.
 
     The CLI fires this event, and no PostToolUse, for a tool call that fails —
     for Bash, a command that exits non-zero, unless the CLI reads that status
     as an answer (1 from ``grep`` without a match) — with the text of the
-    failure under ``error``. A blocked host and a repeating failing command
-    show up here.
+    failure under ``error``.
     """
     if not isinstance(hook_input, dict):
         log("WARN", "PostToolUseFailure hook received non-dict input — ignoring")
         return {}
 
-    _observe_tool_result(
+    _report_egress_denial(
         hook_input.get("tool_name", "unknown"),
-        hook_input.get("tool_input"),
-        str(hook_input.get("error", "")),
+        hook_input.get("error", ""),
         progress=progress,
-        stuck_guard=stuck_guard,
+        may_have_failed=True,
     )
     return {}
 
 
-def _observe_tool_result(
-    tool_name: str,
-    tool_input: Any,
-    response: Any,
-    *,
-    progress: Any,
-    stuck_guard: StuckGuard | None,
-    failed: bool | None = None,
+def _report_egress_denial(
+    tool_name: str, response: Any, *, progress: Any, may_have_failed: bool
 ) -> None:
-    """Show one tool result to the egress detector and the stuck guard.
-
-    *response* is the response of a call that completed (PostToolUse) or the
-    error of a call that failed (PostToolUseFailure, which is what a failing
-    Bash command fires instead of PostToolUse). Best-effort observability.
-    *failed* tells the observers how the call ended where the caller knows.
-    From a call known not to have failed (``False``) the detector latches no
-    host; with ``None`` the guard reads the response for the signs of a
-    failure.
-    """
-    global _LAST_STUCK_SUMMARY
-
-    # The observers read the response as one text.
-    text = response if isinstance(response, str) else str(response)
-
-    # Best-effort egress-denial detection. A blocked outbound connection
-    # (non-allowlisted host hitting the DNS Firewall, refused connection, name
-    # resolution failure) surfaces in the tool's stderr here. Emit an
-    # ``egress_denied`` blocker naming the host to allowlist. Observability
-    # only — never changes what the caller answers.
-    egress_detected, host = detect_egress_denial(text)
+    """Report blocked connections without changing the tool result."""
+    egress_detected, host = detect_egress_denial(str(response))
     if egress_detected:
         detail = (
             f"A connection to {host!r} was blocked"
@@ -1590,7 +1529,7 @@ def _observe_tool_result(
             host
             and not _LOOPBACK_HOST_RE.fullmatch(host)
             and str(tool_name) in _NETWORK_TOOLS
-            and failed is not False
+            and may_have_failed
         ):
             _record_blocker_reason("egress_denied", detail, host)
         _try_progress(
@@ -1607,20 +1546,6 @@ def _observe_tool_result(
             retryable=False,
             resource=host,
         )
-
-    if stuck_guard is None:
-        return
-    try:
-        # Screen each string before joining lines or truncating previews.
-        # Otherwise the summary could expose part of a credential.
-        stuck_guard.record_tool_result(
-            _map_strings(tool_input, _screened),
-            text if failed is False else str(_map_strings(response, _screened)),
-            failed,
-        )
-        _LAST_STUCK_SUMMARY = stuck_guard.recent_failure_summary()
-    except Exception as exc:
-        log("WARN", f"stuck-guard raised (ignored): {type(exc).__name__}: {exc}")
 
 
 # Strings that the output schema of a built-in tool fixes to one of a few
@@ -2061,8 +1986,6 @@ def build_hook_matchers(
         SyncHookJSONOutput,
     )
 
-    # Both tool hooks contribute to the same per-task turn-limit summary.
-    _stuck_guard = StuckGuard()
     # Retain the controller even after registry removal. A late callback must
     # see its CLOSED barrier, not fall back to the non-MicroVM path.
     lifecycle = get_context(task_id)
@@ -2126,7 +2049,6 @@ def build_hook_matchers(
                 ctx,
                 trajectory=trajectory,
                 progress=progress,
-                stuck_guard=_stuck_guard,
             )
             return SyncHookJSONOutput(**result)
         except Exception as exc:
@@ -2154,7 +2076,6 @@ def build_hook_matchers(
                 tool_use_id,
                 ctx,
                 progress=progress,
-                stuck_guard=_stuck_guard,
             )
             return SyncHookJSONOutput(**result)
         except Exception as exc:

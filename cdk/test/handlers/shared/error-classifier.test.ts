@@ -482,18 +482,16 @@ describe('classifyError', () => {
       expect(result!.description).toMatch(/safe on the branch/i);
     });
 
-    test('classifies error_max_turns as TIMEOUT with specific title (ordered before generic catch-all)', () => {
-      // Regression guard: pre-fix, the agent's specific
-      // ``agent_status='error_max_turns'`` signal was swallowed by the
-      // generic "Agent task did not succeed" title, leaving users
-      // without a clear remedy. The specific pattern must match first.
-      const result = classifyError(
-        "Task did not succeed (agent_status='error_max_turns', build_ok=False)",
-      );
+    test('classifies historical turn limits without suggesting the removed flag', () => {
+      // Given a saved failure from a task that hit its turn limit
+      const failure = "Task did not succeed (agent_status='error_max_turns', build_ok=False)";
+      // When the classifier prepares retry advice
+      const result = classifyError(failure);
+      // Then the cause is clear and the advice is still actionable
       expect(result!.category).toBe(ErrorCategory.TIMEOUT);
       expect(result!.title).toBe('Exceeded max turns');
       expect(result!.retryable).toBe(true);
-      expect(result!.remedy).toMatch(/--max-turns/);
+      expect(result!.remedy).not.toMatch(/--max-turns/);
     });
 
     test('max_turns with an observed repeated failure stays "Exceeded max turns" and makes NO causal claim', () => {
@@ -1434,6 +1432,7 @@ describe('classifyError', () => {
     // to ``unknown as TaskRecord`` simulates such a record as the
     // Document client returns it.
     test('coerces string-typed numeric DDB fields to numbers on output', () => {
+      // Given a saved task that includes a turn limit
       const record = {
         ...baseRecord,
         duration_s: '12.5',
@@ -1443,13 +1442,14 @@ describe('classifyError', () => {
         turns_attempted: '7',
         turns_completed: '6',
       } as unknown as TaskRecord;
+      // When the API builds the task detail
       const detail = toTaskDetail(record);
+      // Then the metrics and budget remain numeric and the limit is omitted
       expect(typeof detail.duration_s).toBe('number');
       expect(detail.duration_s).toBe(12.5);
       expect(typeof detail.cost_usd).toBe('number');
       expect(detail.cost_usd).toBe(0.0042);
-      expect(typeof detail.max_turns).toBe('number');
-      expect(detail.max_turns).toBe(30);
+      expect(detail).not.toHaveProperty('max_turns');
       expect(typeof detail.max_budget_usd).toBe('number');
       expect(detail.max_budget_usd).toBe(1.5);
       expect(typeof detail.turns_attempted).toBe('number');

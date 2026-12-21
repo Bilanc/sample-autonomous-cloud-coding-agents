@@ -41,7 +41,6 @@ export interface OnboardRepoOptions {
   readonly computeType?: 'agentcore' | 'ecs' | 'lambda-microvm';
   readonly runtimeArn?: string;
   readonly modelId?: string;
-  readonly maxTurns?: number;
   readonly githubTokenSecretArn?: string;
   readonly pollIntervalMs?: number;
 }
@@ -52,7 +51,7 @@ export interface OnboardRepoDependencies {
 }
 
 /** Register or re-activate a repository in RepoTable (operator path). */
-// eslint-disable-next-line complexity -- predates the ceiling (44, down from 45 when it landed); must not grow
+// eslint-disable-next-line complexity -- predates the ceiling (41, down from 45 when it landed); must not grow
 export async function onboardRepo(
   region: string,
   tableName: string,
@@ -104,9 +103,6 @@ export async function onboardRepo(
 
   if (options.modelId) item.model_id = options.modelId;
   else if (existing?.model_id) item.model_id = existing.model_id;
-
-  if (options.maxTurns !== undefined) item.max_turns = options.maxTurns;
-  else if (existing?.max_turns !== undefined) item.max_turns = existing.max_turns;
 
   if (options.githubTokenSecretArn) {item.github_token_secret_arn = options.githubTokenSecretArn;} else if (existing?.github_token_secret_arn) {
     item.github_token_secret_arn = existing.github_token_secret_arn;

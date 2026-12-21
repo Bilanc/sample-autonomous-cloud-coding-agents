@@ -84,7 +84,6 @@ aws cognito-idp admin-get-user \
 
 **Validation errors:**
 - Check required fields: `repo` is required, plus at least one of `issue_number`, `task_description`, `pr_number`
-- `max_turns` range: 1-500
 - `max_budget_usd` range: $0.01-$100
 
 ## Task Execution Issues
@@ -159,7 +158,7 @@ bgagent events <TASK_ID> --output json
 
 **`task_timed_out`:**
 - 9-hour maximum exceeded
-- Consider reducing scope or increasing `max_turns` for complex tasks
+- Split complex tasks into smaller changes and retry.
 - Check if the agent is stuck in a loop (review logs)
 
 **Concurrency limit:**

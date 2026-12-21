@@ -76,7 +76,7 @@ describe('TaskDetailPage', () => {
       expect(screen.getAllByRole('button', { name: `About ${about}` }).length).toBeGreaterThan(0);
     }
     fireEvent.click(screen.getAllByRole('button', { name: 'About turns' })[0]);
-    expect(await screen.findByText(/A turn is one round of work/)).toBeInTheDocument();
+    expect(await screen.findByText(/A turn is one response from the model/)).toBeInTheDocument();
     // The activity can end with a line about something the agent did not do.
     fireEvent.click(screen.getAllByRole('button', { name: 'About activity' })[0]);
     expect(await screen.findByText(
@@ -84,11 +84,15 @@ describe('TaskDetailPage', () => {
     )).toBeInTheDocument();
   });
 
-  it('counts turns the way the turn limit does', async () => {
+  it('shows the turn count and the configured budget', async () => {
+    // Given a running task with five tool turns
     renderRoute(`/tasks/${MOCK_IDS.running}`);
-    // Seven messages, five of which asked for tools; the fifth tool turn is still running.
-    expect(await screen.findByText('5 of 60')).toBeInTheDocument();
-    // A task records its cost when it finishes.
+
+    // When the progress section is ready
+    await screen.findByRole('heading', { name: 'Progress' });
+
+    // Then the turn count stands alone and the spending limit remains visible
+    expect(await screen.findByText('5')).toBeInTheDocument();
     expect(screen.getByText('Shown when it finishes (limit $5.00)')).toBeInTheDocument();
   });
 
@@ -114,22 +118,34 @@ describe('TaskDetailPage', () => {
   });
 
   it('explains a failure in plain words and offers to try again', async () => {
-    renderRoute(`/tasks/${MOCK_IDS.failed}`);
+    // Given an older failed task with both a spending limit and a turn limit
+    const task = mockData.tasks.find((t) => t.task_id === MOCK_IDS.failed)!;
+    Object.assign(task, { max_turns: 60 });
+
+    // When the task page offers a retry
+    renderRoute(`/tasks/${task.task_id}`);
+
+    // Then the retry link carries only the spending limit
     expect(await screen.findByText('Budget exceeded')).toBeInTheDocument();
     expect(screen.getByText(/What to do: Raise the per-repository or per-task budget/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute(
       'href',
-      '/tasks/new?repo=acme%2Fpayments-api&description=Migrate+the+ledger+service+to+Java+21&max_turns=60&max_budget_usd=5',
+      '/tasks/new?repo=acme%2Fpayments-api&description=Migrate+the+ledger+service+to+Java+21&max_budget_usd=5',
     );
     expect(screen.getByLabelText('Working: stopped here')).toBeInTheDocument();
   });
 
-  it('shows what the task was started with, including its limits', async () => {
+  it('shows what the task was started with, including its budget', async () => {
+    // Given a task with a spending limit
     renderRoute(`/tasks/${MOCK_IDS.queued}`);
+
+    // When the user opens the task settings
     fireEvent.click(await screen.findByRole('button', { name: /Settings and details/ }));
     const request = screen;
+
+    // Then the task settings omit the turn limit
     expect(request.getByText('#214 Add pagination to GET /invoices')).toBeInTheDocument();
-    expect(request.getByText('60')).toBeInTheDocument();
+    expect(request.queryByText('Turn limit')).not.toBeInTheDocument();
     expect(request.getByText('$5.00')).toBeInTheDocument();
     expect(request.getByText('Extra guidance')).toBeInTheDocument();
     expect(request.getByText('Use cursor pagination, 50 per page')).toBeInTheDocument();
@@ -137,12 +153,17 @@ describe('TaskDetailPage', () => {
     expect(request.getByText('Off: keeps 200 characters')).toBeInTheDocument();
   });
 
-  it('says when a limit is left to the repository', async () => {
+  it('shows when the task has no budget override', async () => {
+    // Given a task with no spending limit of its own
     const task = mockData.tasks.find((t) => t.task_id === MOCK_IDS.running)!;
-    Object.assign(task, { max_turns: null, max_budget_usd: null });
+    Object.assign(task, { max_budget_usd: null });
+
+    // When the user opens the task settings
     renderRoute(`/tasks/${MOCK_IDS.running}`);
     fireEvent.click(await screen.findByRole('button', { name: /Settings and details/ }));
-    expect(screen.getAllByText('Repository default')).toHaveLength(2);
+
+    // Then the console avoids guessing the budget that applied to the task
+    expect(screen.getByText('No task override')).toBeInTheDocument();
   });
 
   it('shows a failed run that opened no pull request as a failure, with Try again', async () => {

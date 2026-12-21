@@ -43,10 +43,9 @@ Use AskUserQuestion to collect (only the repository is required — the rest fal
 - **Model** — default is the platform model (Opus 5.5). The geo prefix in the examples
   below (`global.`) must match the deployment's `bedrockGeoRegion`; `bgagent repo
   onboard` rejects a mismatch at the CLI rather than letting the task fail at turn 0. If overriding, it must be a model **already granted to the runtime** (see "Model not yet wired into the runtime"), specified as a cross-Region **inference-profile ID** (e.g. `global.anthropic.claude-opus-5-5`), not a raw `anthropic.*` foundation-model ID.
-- **Max turns** — default 100 (range 1–500).
 - **Per-repo GitHub token** — only if this repo needs a different token than the platform default (provide its Secrets Manager ARN).
 
-> **Per-task cost limits aren't set here.** `max_budget` / `max_turns` *per task* are flags on `bgagent submit` (the `submit-task` skill), not repo-onboarding fields. Onboarding sets only the per-repo **default** `max_turns`.
+> Set the budget for one task with `bgagent submit --max-budget`. To set a repository default, use Blueprint `agent.maxBudgetUsd` in Path B.
 
 If the repo needs config the CLI can't provision (per-repo egress, Cedar policies, system-prompt overrides, or a not-yet-granted model), use **Path B** instead.
 
@@ -63,7 +62,6 @@ bgagent repo onboard <owner/repo>
 # common overrides:
 #   --model <inference-profile-id>     e.g. global.anthropic.claude-opus-5-5 (must be runtime-granted)
 #   --compute-type <agentcore|ecs>
-#   --max-turns <n>                    per-repo default turn limit
 #   --token-secret-arn <arn>           per-repo GitHub token (else platform default)
 #   --runtime-arn <arn>                override AgentCore runtime ARN (agentcore only)
 #   --poll-interval <ms>               agent completion poll interval
@@ -101,11 +99,9 @@ editing the stack and redeploying.
      repo: 'owner/repo',
      repoTable: repoTable.table,
      // Optional overrides:
-     // computeType: 'agentcore',
-     // modelId: 'global.anthropic.claude-opus-5-5',
-     // maxTurns: 100,
-     // maxBudgetUsd: 50,
-     // githubTokenSecretArn: 'arn:aws:secretsmanager:...',
+     // compute: { type: 'agentcore' },
+     // agent: { modelId: 'global.anthropic.claude-opus-5-5', maxBudgetUsd: 50 },
+     // credentials: { githubTokenSecretArn: 'arn:aws:secretsmanager:...' },
    });
    ```
 
@@ -189,8 +185,7 @@ platform default, and treat "add model X" as a separate, later change.
 | `compute_type` | Execution strategy | `agentcore` |
 | `runtime_arn` | AgentCore runtime override | Platform default |
 | `model_id` | AI model for tasks (inference profile ID) | Platform default (Opus 5.5, as `<BedrockGeoRegion>.anthropic.claude-opus-5-5`) |
-| `max_turns` | Turn limit per task | 100 |
-| `max_budget_usd` | Cost ceiling per task | Unlimited |
+| `max_budget_usd` | Spending budget per task | $25 |
 | `memory_token_budget` | Token budget for the memory context loaded into the agent's prompt | 2000 |
 | `system_prompt_overrides` | Custom system instructions | None |
 | `github_token_secret_arn` | Repo-specific GitHub token | Platform default |

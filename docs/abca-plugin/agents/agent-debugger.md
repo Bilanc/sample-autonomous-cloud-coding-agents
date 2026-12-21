@@ -76,5 +76,5 @@ You are a debugging specialist for the ABCA agent runtime. You diagnose task exe
 
 - **PAT scope too narrow**: Preflight fails because fine-grained token doesn't include the target repo
 - **Missing CLAUDE.md**: Agent can't find build/test commands, wastes turns exploring
-- **Stuck in test loop**: Agent repeatedly fails tests without making progress — reduce max_turns
+- **Stuck in test loop**: Agent repeatedly fails tests without making progress — check the first repeated error before retrying
 - **Memory/compute limits**: 2 vCPU, 8 GB RAM — large monorepos may need optimization

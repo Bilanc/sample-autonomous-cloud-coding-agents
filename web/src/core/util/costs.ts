@@ -157,7 +157,7 @@ export const COST_EXPLANATIONS: Readonly<Record<keyof CostSummary | 'perDay', Ex
   unproductiveSpend: {
     what: 'The part of the spend that went to tasks that failed, ran out of time or were cancelled.',
     why: 'It is money that bought no result you can use. When it is a large part of what you spent, tasks are often too big,'
-      + ' too vague or cut off by their turn or spending limit: "Most expensive tasks" shows where to start.',
+      + ' too vague or cut short by their spending limit. Check "Most expensive tasks" first.',
     how: "The recorded cost of the range's tasks that failed, ran out of time or were cancelled. In practice it is the cost of"
       + ' the failed ones: tasks that were cancelled or ran out of time record no cost, so the true figure is higher. A task'
       + ' that ended normally is not in it, even if it opened no pull request.',

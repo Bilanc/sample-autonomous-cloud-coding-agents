@@ -73,7 +73,7 @@ describe('EcsComputeStrategy', () => {
       const handle = await strategy.startSession({
         taskId: 'TASK001',
         userId: 'cognito-test',
-        payload: { repo_url: 'org/repo', prompt: 'Fix the bug', issue_number: 42, max_turns: 50 },
+        payload: { repo_url: 'org/repo', prompt: 'Fix the bug', issue_number: 42, max_budget_usd: 1.5 },
         blueprintConfig: { compute_type: 'ecs', runtime_arn: '' },
       });
 
@@ -100,12 +100,13 @@ describe('EcsComputeStrategy', () => {
 
       const override = call.input.overrides.containerOverrides[0];
       const envVars = override.environment;
+      expect(envVars).not.toContainEqual(expect.objectContaining({ name: 'MAX_TURNS' }));
       expect(envVars).toEqual(expect.arrayContaining([
         { name: 'TASK_ID', value: 'TASK001' },
         { name: 'REPO_URL', value: 'org/repo' },
         { name: 'TASK_DESCRIPTION', value: 'Fix the bug' },
         { name: 'ISSUE_NUMBER', value: '42' },
-        { name: 'MAX_TURNS', value: '50' },
+        { name: 'MAX_BUDGET_USD', value: '1.5' },
         { name: 'CLAUDE_CODE_USE_BEDROCK', value: '1' },
       ]));
 

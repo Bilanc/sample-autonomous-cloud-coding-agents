@@ -169,6 +169,21 @@ class TestWorkflowResolution:
 
 
 class TestBuildConfig:
+    # Given a direct run with no budget or an override below or above the default
+    @pytest.mark.parametrize(("budget", "expected"), [(None, 25), (1.5, 1.5), (40, 40)])
+    def test_task_budget(self, budget, expected):
+        # When the harness builds the task configuration
+        config = build_config(
+            repo_url="owner/repo",
+            task_description="fix bug",
+            github_token="ghp_test",
+            aws_region="us-east-1",
+            max_budget_usd=budget,
+        )
+
+        # Then the $25 default applies only when the task has no budget
+        assert config.max_budget_usd == expected
+
     def test_valid_config_returns_task_config(self):
         config = build_config(
             repo_url="owner/repo",

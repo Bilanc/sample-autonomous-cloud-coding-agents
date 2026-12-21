@@ -115,8 +115,7 @@ bgagent submit \
   --repo <owner/repo>          GitHub repository (required)
   --issue <number>             GitHub issue number
   --task <description>         Task description
-  --max-turns <number>         Maximum agent turns (1-500)
-  --max-budget <dollars>       Maximum cost budget in USD (0.01-100)
+  --max-budget <dollars>       Task budget in USD (0.01-100). Defaults to the repository budget, or $25 if none is set.
   --idempotency-key <key>      Deduplication key
   --wait                       Wait for task to complete
   --output <text|json>         Output format (default: text)
@@ -314,7 +313,6 @@ bgagent repo onboard owner/repo \
   --runtime-arn <arn>         AgentCore runtime override (agentcore only) \
   --model <model-id> \
   --token-secret-arn <arn> \
-  --max-turns <n> \
   --poll-interval <ms>        Default agent poll interval in milliseconds \
   --output <text|json>
 ```

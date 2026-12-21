@@ -87,13 +87,13 @@ For an ordinary task, the **start** comment is posted by the agent and the
 **terminal** comment is posted by the platform's fan-out plane. For an
 `@bgagent` iteration, the processor immediately posts one status comment; the
 heartbeat and terminal owner edit that same comment in place. Terminal feedback
-therefore includes cost / turns / duration even when the agent crashes before
-completing (max-turns, OOM). The final state frames four outcomes:
+therefore includes cost, turns and duration even when the agent stops early.
+The final state frames four outcomes:
 
 - ✅ **Task completed** — with the PR link when one was opened and, for an
   `@bgagent` question that needed no change, the agent's answer.
 - ⚠️ **Shipped a PR but stopped early** — the PR link plus the reason it
-  stopped (e.g. "Hit max-turns cap"), so you can review and decide.
+  stopped, so you can review and decide.
 - ❌ **Task failed / cancelled / timed out** — with a short classifier reason.
 - 🤖 **ABCA has a question before it starts** — a task started by the trigger
   label stopped to ask instead of changing anything and opened no PR. The

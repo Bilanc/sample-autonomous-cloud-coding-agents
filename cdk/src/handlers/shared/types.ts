@@ -256,7 +256,6 @@ export interface TaskRecord {
    * tasks that predate the field or that ran with tracing unavailable.
    */
   readonly otel_trace_id?: string;
-  readonly max_turns?: number;
   /** The model the task asked for (``<geo>.<model-id>``), over its repo's. Absent: the repo's, else the platform default. */
   readonly model_id?: string;
   readonly max_budget_usd?: number;
@@ -280,13 +279,9 @@ export interface TaskRecord {
   /** S3 URI of a repo-less workflow's delivered artifact (deliver_artifact,
    *  #248 Phase 3); absent for coding tasks / comment-only delivery. */
   readonly artifact_uri?: string;
-  /** Rev-5 DATA-1: the Claude Code CLI's own turn count, kept raw for
-   *  debugging. Equals the legacy `turns` value. Not the count `max_turns`
-   *  limits, and it can exceed the limit on a task that never reached it:
-   *  see `TaskResult` in `agent/src/models.py`. */
+  /** Raw Claude Code CLI turn count for diagnostics. */
   readonly turns_attempted?: number | string;
-  /** Rev-5 DATA-1: turns that actually completed: the model's answers, which
-   *  is what `max_turns` limits (clamped to it). */
+  /** Number of model answers counted by the runner. */
   readonly turns_completed?: number | string;
   readonly prompt_version?: string;
   readonly memory_written?: boolean;
@@ -552,16 +547,12 @@ export interface TaskDetail {
   /** OTEL trace id (32-char hex) for cross-plane correlation (#515); null when
    *  unavailable or on tasks that predate the field. */
   readonly otel_trace_id: string | null;
-  readonly max_turns: number | null;
   /** The model the task asked for; null when it runs on its repo's model or the platform default. */
   readonly model_id: string | null;
   readonly max_budget_usd: number | null;
-  /** Rev-5 DATA-1: the Claude Code CLI's own turn count, kept for debugging.
-   *  Not the count `max_turns` limits, and it can exceed the limit on a task
-   *  that never reached it: see `TaskResult` in `agent/src/models.py`. */
+  /** Raw Claude Code CLI turn count for diagnostics. */
   readonly turns_attempted: number | null;
-  /** Rev-5 DATA-1: actually-completed turns: the model's answers, which is
-   *  what `max_turns` limits (clamped to it). */
+  /** Number of model answers counted by the runner. */
   readonly turns_completed: number | null;
   readonly prompt_version: string | null;
   /** True when the task was submitted with ``--trace`` — surfaces the
@@ -883,7 +874,6 @@ export interface CreateTaskRequest {
   readonly repo?: string;
   readonly issue_number?: number;
   readonly task_description?: string;
-  readonly max_turns?: number;
   /** One of the deployment's models (``<geo>.<model-id>``), over the repo's model, for this task only. */
   readonly model_id?: string;
   readonly max_budget_usd?: number;
@@ -1140,7 +1130,6 @@ export function toTaskDetail(
     build_passed: record.build_passed ?? null,
     lint_passed: record.lint_passed ?? null,
     otel_trace_id: record.otel_trace_id ?? null,
-    max_turns: coerceNumericOrNull(record.max_turns, { ...ctx, field: 'max_turns' }, logger),
     model_id: record.model_id ?? null,
     max_budget_usd: coerceNumericOrNull(record.max_budget_usd, { ...ctx, field: 'max_budget_usd' }, logger),
     turns_attempted: coerceNumericOrNull(record.turns_attempted, { ...ctx, field: 'turns_attempted' }, logger),
@@ -1654,3 +1643,6 @@ export const MAX_BUDGET_USD_MIN = sharedConstants.max_budget_usd.min;
 /** Maximum allowed `max_budget_usd` ($100).
  *  Sourced from ``contracts/constants.json`` (#258). */
 export const MAX_BUDGET_USD_MAX = sharedConstants.max_budget_usd.max;
+
+/** Per-task budget when neither the task nor its repository specifies one. */
+export const MAX_BUDGET_USD_DEFAULT = sharedConstants.max_budget_usd.default;

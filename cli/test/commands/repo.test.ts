@@ -446,7 +446,7 @@ describe('repo command JSON output', () => {
 
 describe('parseRepoConfigRow', () => {
   test('accepts a valid row', () => {
-    const row = parseRepoConfigRow({ repo: 'acme/a', status: 'active', max_turns: 10 });
+    const row = parseRepoConfigRow({ repo: 'acme/a', status: 'active', max_budget_usd: 10 });
     expect(row.repo).toBe('acme/a');
     expect(row.status).toBe('active');
   });

@@ -81,7 +81,6 @@ describe('submit command', () => {
       duration_s: null,
       cost_usd: null,
       build_passed: null,
-      max_turns: null,
       max_budget_usd: null,
     });
 
@@ -119,7 +118,6 @@ describe('submit command', () => {
       duration_s: null,
       cost_usd: null,
       build_passed: null,
-      max_turns: null,
       max_budget_usd: null,
     });
 
@@ -151,7 +149,8 @@ describe('submit command', () => {
     expect(consoleSpy).toHaveBeenCalledWith(JSON.stringify(taskData, null, 2));
   });
 
-  test('submits a task with --max-turns', async () => {
+  test('submits a task with --max-budget', async () => {
+    // Given a repository task with a spending limit
     mockCreateTask.mockResolvedValue({
       task_id: 'abc',
       status: 'SUBMITTED',
@@ -171,34 +170,23 @@ describe('submit command', () => {
       duration_s: null,
       cost_usd: null,
       build_passed: null,
-      max_turns: 50,
-      max_budget_usd: null,
+      max_budget_usd: 50,
     });
 
+    // When the caller provides the budget
     const cmd = makeSubmitCommand();
     await cmd.parseAsync([
       'node', 'test',
       '--repo', 'owner/repo',
       '--task', 'Fix the bug',
-      '--max-turns', '50',
+      '--max-budget', '50',
     ]);
 
+    // Then the request carries the budget alone
     expect(mockCreateTask).toHaveBeenCalledWith(
-      { repo: 'owner/repo', task_description: 'Fix the bug', max_turns: 50, workflow_ref: 'coding/new-task-v1' },
+      { repo: 'owner/repo', task_description: 'Fix the bug', max_budget_usd: 50, workflow_ref: 'coding/new-task-v1' },
       undefined,
     );
-  });
-
-  test('errors for invalid --max-turns value', async () => {
-    const cmd = makeSubmitCommand();
-    await expect(
-      cmd.parseAsync([
-        'node', 'test',
-        '--repo', 'owner/repo',
-        '--task', 'Fix it',
-        '--max-turns', '0',
-      ]),
-    ).rejects.toThrow('--max-turns must be an integer between 1 and 500');
   });
 
   test('errors when neither --issue nor --task nor --pr provided', async () => {
@@ -255,7 +243,6 @@ describe('submit command', () => {
       duration_s: null,
       cost_usd: null,
       build_passed: null,
-      max_turns: null,
       max_budget_usd: null,
     });
 
@@ -293,7 +280,6 @@ describe('submit command', () => {
       duration_s: null,
       cost_usd: null,
       build_passed: null,
-      max_turns: null,
       max_budget_usd: null,
     });
 
@@ -331,7 +317,6 @@ describe('submit command', () => {
       duration_s: null,
       cost_usd: null,
       build_passed: null,
-      max_turns: null,
       max_budget_usd: null,
     });
 
@@ -414,7 +399,6 @@ describe('submit command', () => {
       duration_s: null,
       cost_usd: null,
       build_passed: null,
-      max_turns: null,
       max_budget_usd: null,
     });
 

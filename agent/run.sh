@@ -33,7 +33,7 @@ Environment variables (optional):
   ANTHROPIC_MODEL   Model to use (unset: defer to the agent runtime default)
   DRY_RUN           Set to 1 to validate config and print the length and hash of the
                     prompts without running the agent
-  MAX_BUDGET_USD    Optional Claude spending limit for batch runs
+  MAX_BUDGET_USD    Claude spending budget for local runs (default $25)
 
 AWS credentials — pick one method:
   Option A: Export AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN

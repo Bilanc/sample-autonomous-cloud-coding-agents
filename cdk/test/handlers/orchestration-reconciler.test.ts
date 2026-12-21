@@ -160,7 +160,6 @@ function taskRecord(fields: {
   duration_s?: number;
   turns_attempted?: number;
   turns_completed?: string;
-  max_turns?: number;
   // Stream sequence number (itemIdentifier for partial-batch reporting).
   sequenceNumber?: string;
   // When the write happened: the stream stamps it on the record, in seconds.
@@ -181,7 +180,6 @@ function taskRecord(fields: {
   if (fields.duration_s !== undefined) img.duration_s = { N: String(fields.duration_s) };
   if (fields.turns_attempted !== undefined) img.turns_attempted = { N: String(fields.turns_attempted) };
   if (fields.turns_completed !== undefined) img.turns_completed = { S: fields.turns_completed };
-  if (fields.max_turns !== undefined) img.max_turns = { N: String(fields.max_turns) };
   if (fields.error_message) img.error_message = { S: fields.error_message };
   // PRODUCTION SHAPE: createTaskCore persists orchestration_id INSIDE the
   // nested channel_metadata MAP, not as a top-level attribute. The stream
@@ -220,16 +218,19 @@ describe('parseTerminalTaskRecord', () => {
     expect(evt).toEqual({ taskId: 'T1', status: 'COMPLETED', buildPassed: true, orchestrationId: 'orch_1' });
   });
 
-  test('reads turns_completed, the count max_turns limits, not turns_attempted', () => {
-    const evt = parseTerminalTaskRecord(taskRecord({
+  test('reports completed turns even when the CLI counted more attempts', () => {
+    // Given a task that completed 62 of 90 attempted turns
+    const record = taskRecord({
       task_id: 'T1',
       status: 'COMPLETED',
       orchestration_id: 'orch_1',
       turns_attempted: 90,
       turns_completed: '62',
-      max_turns: 80,
-    }));
-    expect(evt).toMatchObject({ turns: 62, maxTurns: 80 });
+    });
+    // When the reconciler parses its final status
+    const evt = parseTerminalTaskRecord(record);
+    // Then it reports the completed count
+    expect(evt).toMatchObject({ turns: 62 });
   });
 
   test.each([undefined, '0', 'NaN'])('turns_completed %p is no count, so turns is left out', (turnsCompleted) => {
@@ -1574,7 +1575,6 @@ describe('orchestration-reconciler handler — the iteration ack reply', () => {
         duration_s: 125,
         turns_attempted: 19,
         turns_completed: '12',
-        max_turns: 100,
       })],
     } as never);
 
@@ -1599,7 +1599,7 @@ describe('orchestration-reconciler handler — the iteration ack reply', () => {
           .map((run) => run.text)
           .join('');
         return postedIssueKey === 'KAN-2'
-          && text.includes('cost: $1.25 • turns: 12 / 100 • duration: 2m 5s');
+          && text.includes('cost: $1.25 • turns: 12 • duration: 2m 5s');
       }),
     );
     expect(finalPost).toBeDefined();

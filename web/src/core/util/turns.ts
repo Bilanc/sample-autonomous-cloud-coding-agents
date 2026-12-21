@@ -21,7 +21,7 @@ import type { TaskEvent } from '../api/types';
 import { isCutOff, parseToolInput } from './tool-input';
 
 /**
- * Groups the agent's events into turns, the unit `max_turns` counts.
+ * Groups the agent's events into turns.
  *
  * In a turn the model answers once: it may think, say something, and ask for
  * tools; the tools' results go back to it in the next turn. The agent writes

@@ -16,7 +16,8 @@
   },
   "max_budget_usd": {
     "min": 0.01,
-    "max": 100
+    "max": 100,
+    "default": 25
   },
   "monthly_budgets": {
     "config_period": "CONFIG",

@@ -34,7 +34,6 @@ const COMPLETED: JiraFinalStatusInput = {
   prUrl: null,
   costUsd: 0.5,
   turns: 3,
-  maxTurns: 100,
   durationS: 60,
   taskId: 't',
   errorTitle: null,
@@ -85,7 +84,7 @@ describe('renderJiraFinalStatusComment: the answer of the agent', () => {
       },
       // The link stays as typed: see the next test.
       { type: 'paragraph', content: [{ type: 'text', text: 'See [the runbook](https://example.com/runbook).' }] },
-      { type: 'paragraph', content: [{ type: 'text', text: 'cost: $0.50 • turns: 3 / 100 • duration: 1m' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'cost: $0.50 • turns: 3 • duration: 1m' }] },
       { type: 'paragraph', content: [{ type: 'text', text: 'task t', marks: [{ type: 'em' }] }] },
     ]);
   });
@@ -134,7 +133,7 @@ describe('renderJiraFinalStatusComment: the answer of the agent', () => {
       '}',
       '```',
       'See [the runbook](https://example.com/runbook).',
-      'cost: $0.50 • turns: 3 / 100 • duration: 1m',
+      'cost: $0.50 • turns: 3 • duration: 1m',
       'task t',
     ].join('\n'));
   });

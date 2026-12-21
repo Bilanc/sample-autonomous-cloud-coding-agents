@@ -900,56 +900,19 @@ describe('createTaskCore', () => {
     });
   });
 
-  test('omits max_turns from record when not specified (computed at orchestration time)', async () => {
-    const result = await createTaskCore(
-      { repo: 'org/repo', task_description: 'Fix the bug' },
-      makeContext(),
-      'req-1',
-    );
+  test('keeps the budget and ignores a turn limit sent by an older client', async () => {
+    // Given a task request carrying both settings
+    const request = { repo: 'org/repo', task_description: 'Fix the bug', max_turns: 50, max_budget_usd: 1.5 };
+
+    // When the API accepts the task
+    const result = await createTaskCore(request, makeContext(), 'req-1');
+
+    // Then only the budget appears in the stored task and the API response
     expect(result.statusCode).toBe(201);
-    const body = JSON.parse(result.body);
-    expect(body.data.max_turns).toBeNull();
-  });
-
-  test('includes user-specified max_turns', async () => {
-    const result = await createTaskCore(
-      { repo: 'org/repo', task_description: 'Fix the bug', max_turns: 50 },
-      makeContext(),
-      'req-1',
-    );
-    expect(result.statusCode).toBe(201);
-    const body = JSON.parse(result.body);
-    expect(body.data.max_turns).toBe(50);
-  });
-
-  test('returns 400 for max_turns of 0', async () => {
-    const result = await createTaskCore(
-      { repo: 'org/repo', task_description: 'Fix it', max_turns: 0 } as any,
-      makeContext(),
-      'req-1',
-    );
-    expect(result.statusCode).toBe(400);
-    expect(JSON.parse(result.body).error.message).toContain('max_turns');
-  });
-
-  test('returns 400 for max_turns of 501', async () => {
-    const result = await createTaskCore(
-      { repo: 'org/repo', task_description: 'Fix it', max_turns: 501 } as any,
-      makeContext(),
-      'req-1',
-    );
-    expect(result.statusCode).toBe(400);
-    expect(JSON.parse(result.body).error.message).toContain('max_turns');
-  });
-
-  test('returns 400 for non-integer max_turns', async () => {
-    const result = await createTaskCore(
-      { repo: 'org/repo', task_description: 'Fix it', max_turns: 1.5 } as any,
-      makeContext(),
-      'req-1',
-    );
-    expect(result.statusCode).toBe(400);
-    expect(JSON.parse(result.body).error.message).toContain('max_turns');
+    for (const task of [getPersistedTaskRecord(), JSON.parse(result.body).data]) {
+      expect(task.max_budget_usd).toBe(1.5);
+      expect(task).not.toHaveProperty('max_turns');
+    }
   });
 
   test('returns 400 when task_description exceeds length limit', async () => {

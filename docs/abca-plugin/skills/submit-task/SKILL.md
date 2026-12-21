@@ -72,16 +72,16 @@ If the prompt needs improvement, suggest a rewritten version before submitting.
 
 ## Step 4: Set Cost Controls
 
-Recommend appropriate limits based on task complexity:
+Recommend a spending budget based on task complexity.
 
-| Task complexity | Suggested max_turns | Suggested max_budget |
-|----------------|--------------------|--------------------|
-| Typo/config change | 10-30 | $1-5 |
-| Bug fix (clear scope) | 50-100 | $5-20 |
-| New feature | 100-200 | $20-50 |
-| Large refactor | 200-500 | $50-100 |
-| PR iteration | 30-100 | $5-20 |
-| PR review | 30-80 | $5-10 |
+| Task complexity | Suggested budget (USD) |
+|----------------|--------------------|
+| Typo/config change | $1-5 |
+| Bug fix (clear scope) | $5-20 |
+| New feature | $20-50 |
+| Large refactor | $50-100 |
+| PR iteration | $5-20 |
+| PR review | $5-10 |
 
 ## Step 5: Submit
 
@@ -90,7 +90,6 @@ Recommend appropriate limits based on task complexity:
 bgagent submit \
   --repo owner/repo \
   --issue 42 \
-  --max-turns 100 \
   --max-budget 20 \
   --wait  # Optional: poll until completion
 ```
@@ -102,8 +101,7 @@ bgagent submit \
 - `--pr N` — PR number (`coding/pr-iteration-v1`)
 - `--review-pr N` — PR number (`coding/pr-review-v1`)
 - `--workflow coding/foo-v1` — Explicit workflow override (optional)
-- `--max-turns N` — Turn limit (1-500)
-- `--max-budget N` — USD cost limit ($0.01-$100)
+- `--max-budget N` — Task budget in USD ($0.01–$100). If omitted, ABCA uses the repository budget or $25.
 - `--idempotency-key KEY` — Deduplication key for safe retries
 - `--trace` — Enable detailed tracing (4 KB preview cap + full NDJSON trajectory upload to S3)
 - `--wait` — Poll until terminal status
@@ -120,7 +118,6 @@ curl -X POST "$API_URL/tasks" \
     "repo": "owner/repo",
     "issue_number": 42,
     "workflow_ref": "coding/new-task-v1",
-    "max_turns": 100,
     "max_budget_usd": 20
   }'
 ```

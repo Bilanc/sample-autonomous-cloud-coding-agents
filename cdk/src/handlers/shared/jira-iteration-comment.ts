@@ -50,7 +50,7 @@ function renderIterationComment(task: TaskRecord): Record<string, unknown> {
   const saved = task.jira_iteration_status;
   // Only build a fallback when no usable status was persisted. Runtime result
   // metrics may be numeric strings, just as in the fan-out notification path.
-  const metric = (field: 'cost_usd' | 'turns_completed' | 'max_turns' | 'duration_s') =>
+  const metric = (field: 'cost_usd' | 'turns_completed' | 'duration_s') =>
     coerceNumericOrNull(task[field], { field, task_id: task.task_id }, logger);
   const body = saved && (!terminal || saved.terminal) ? saved.body : terminal
     ? buildAdfDocument(renderJiraFinalStatusComment({
@@ -58,7 +58,6 @@ function renderIterationComment(task: TaskRecord): Record<string, unknown> {
       prUrl: task.pr_url ?? null,
       costUsd: metric('cost_usd'),
       turns: completedTurnsOrNull(metric('turns_completed')),
-      maxTurns: metric('max_turns'),
       durationS: metric('duration_s'),
       taskId: task.task_id,
     }))

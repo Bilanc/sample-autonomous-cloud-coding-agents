@@ -148,14 +148,13 @@ For a running cancellation, backend dispatch calls ECS `StopTask`, Lambda `Termi
 
 ### Timeouts
 
-Multiple timeout mechanisms work together to prevent runaway tasks. Substrate time limits vary by backend; cost-based limits (turns, budget) are enforced by the agent SDK. The orchestrator acts as a safety net when external timeouts fire.
+Multiple timeout mechanisms work together to prevent runaway tasks. Time limits vary by backend. The agent SDK applies a spending budget when configured. The orchestrator acts as a safety net when external timeouts fire.
 
 | Type | Default | Effect |
 |---|---|---|
 | Max session duration | 8 hours | AgentCore caps a session at 8h; Lambda MicroVMs use `maximumDurationInSeconds: 28,800`, including suspended time. The orchestrator's safety-net poll loop runs up to `MAX_POLL_ATTEMPTS` (1020) × 30s ≈ 8.5h; a task still `RUNNING` when that window is exhausted is driven to `TIMED_OUT`. |
 | Idle timeout | Backend-specific | AgentCore has an idle timeout. Lambda MicroVMs omit `idlePolicy` because inbound-traffic idleness would suspend an outbound-only agent while it is working. See Liveness monitoring. |
-| Max turns | 100 (range 1-500) | Agent stops after N model invocations. Configurable per task or per repo. |
-| Max cost budget | $0.01-$100 | Agent stops when budget is reached. Per-task or per-repo via Blueprint. |
+| Cost budget | None | A task budget overrides the repo's Blueprint budget ($0.01–$100). The SDK checks estimated spend after each model call. |
 | Hydration timeout | 2 minutes | Fail the task if context assembly takes too long. |
 
 ## Blueprint execution
@@ -325,7 +324,7 @@ Long-running distributed systems fail. The orchestrator is designed so that ever
 | Session start | Selected compute service throttled | Exponential backoff. Fail after retries exhausted. |
 | Session start | Session crashes immediately | AgentCore: heartbeat never set, detected after 360s grace window. ECS: `DescribeTasks` reports failure. Lambda MicroVMs: `GetMicrovm` reports terminal state or the heartbeat never appears. |
 | Running | Agent crashes mid-task | AgentCore: heartbeat goes stale. ECS: `DescribeTasks` reports stopped task. Lambda MicroVMs: `GetMicrovm` detects VM death and heartbeat staleness detects an in-guest hang. Finalization inspects GitHub for partial work. |
-| Running | Agent hits turn or budget limit | Session ends normally. Finalize based on what was produced. |
+| Running | Agent reaches its spending budget | The SDK reports `error_max_budget_usd`. The task records the turn counts and cost. |
 | Running | Idle for 15 min | AgentCore kills session. Task transitions to `TIMED_OUT`. |
 | Finalization | GitHub API down | Retry 3x. If still failing, mark `FAILED` with infrastructure reason. |
 | Orchestrator | Crash during any step | Durable execution replays from last checkpoint. |
@@ -430,8 +429,7 @@ Three DynamoDB tables back the orchestrator: one for task state, one for the aud
 | `execution_id` | String? | Durable execution ID |
 | `pr_url` | String? | PR URL (set during finalization) |
 | `error_message` | String? | Error reason if FAILED |
-| `max_turns` | Number? | Turn limit (per-task overrides per-repo default) |
-| `max_budget_usd` | Number? | Cost ceiling (per-task overrides per-repo default) |
+| `max_budget_usd` | Number? | Explicit task budget. If absent, the orchestrator sends the repository budget or $25 to the agent. |
 | `model_id` | String? | Foundation model ID |
 | `prompt_version` | String | System prompt hash for evaluation correlation |
 | `blueprint_config` | Map? | Snapshot of `RepoConfig` at task creation |

@@ -110,16 +110,10 @@ export interface BlueprintProps {
     readonly modelId?: string;
 
     /**
-     * Default turn limit for tasks against this repo.
-     */
-    readonly maxTurns?: number;
-
-    /**
      * Default cost budget in USD for tasks against this repo (#748).
      *
-     * A per-task ``max_budget_usd`` (REST) / ``--max-budget`` (CLI) wins over
-     * this value; when neither is set NO budget applies (there is no platform
-     * default — unset means unlimited, deliberately).
+     * A task's ``max_budget_usd`` overrides this value. When both are absent,
+     * the orchestrator applies the platform default.
      *
      * Must be in ``[0.01, 100]`` — the same range the task-submit path
      * enforces, so a per-repo default cannot be a value a per-task override
@@ -280,7 +274,7 @@ export class Blueprint extends Construct {
   /**
    * Per-repo cost budget in USD from the agent.maxBudgetUsd prop (#748),
    * exposed for inspection. Undefined when the blueprint did not configure
-   * one — there is no platform default, so unset means unlimited.
+   * one. The orchestrator resolves the effective budget at task start.
    */
   public readonly maxBudgetUsd?: number;
 
@@ -362,9 +356,6 @@ export class Blueprint extends Construct {
         resolveBedrockGeoRegion(this.node),
         resolveBedrockModelIds(this.node),
       ));
-    }
-    if (props.agent?.maxTurns !== undefined) {
-      item.max_turns = { N: String(props.agent.maxTurns) };
     }
     if (this.maxBudgetUsd !== undefined) {
       item.max_budget_usd = { N: String(this.maxBudgetUsd) };
@@ -471,7 +462,6 @@ export class Blueprint extends Construct {
     if (props.compute?.type) fields.push(', #compute_type = :compute_type');
     if (props.compute?.runtimeArn) fields.push(', #runtime_arn = :runtime_arn');
     if (props.agent?.modelId) fields.push(', #model_id = :model_id');
-    if (props.agent?.maxTurns !== undefined) fields.push(', #max_turns = :max_turns');
     if (this.maxBudgetUsd !== undefined) fields.push(', #max_budget_usd = :max_budget_usd');
     if (this.memoryTokenBudget !== undefined) fields.push(', #memory_token_budget = :memory_token_budget');
     if (props.agent?.systemPromptOverrides) fields.push(', #system_prompt_overrides = :system_prompt_overrides');
@@ -495,7 +485,6 @@ export class Blueprint extends Construct {
     if (props.compute?.type) names['#compute_type'] = 'compute_type';
     if (props.compute?.runtimeArn) names['#runtime_arn'] = 'runtime_arn';
     if (props.agent?.modelId) names['#model_id'] = 'model_id';
-    if (props.agent?.maxTurns !== undefined) names['#max_turns'] = 'max_turns';
     if (this.maxBudgetUsd !== undefined) names['#max_budget_usd'] = 'max_budget_usd';
     if (this.memoryTokenBudget !== undefined) names['#memory_token_budget'] = 'memory_token_budget';
     if (props.agent?.systemPromptOverrides) names['#system_prompt_overrides'] = 'system_prompt_overrides';
@@ -517,7 +506,6 @@ export class Blueprint extends Construct {
     if (props.compute?.type) values[':compute_type'] = { S: props.compute.type };
     if (props.compute?.runtimeArn) values[':runtime_arn'] = { S: props.compute.runtimeArn };
     if (props.agent?.modelId) values[':model_id'] = { S: props.agent.modelId };
-    if (props.agent?.maxTurns !== undefined) values[':max_turns'] = { N: String(props.agent.maxTurns) };
     if (this.maxBudgetUsd !== undefined) values[':max_budget_usd'] = { N: String(this.maxBudgetUsd) };
     if (this.memoryTokenBudget !== undefined) values[':memory_token_budget'] = { N: String(this.memoryTokenBudget) };
     if (props.agent?.systemPromptOverrides) values[':system_prompt_overrides'] = { S: props.agent.systemPromptOverrides };
@@ -623,9 +611,6 @@ class ApprovalGateCapValidation implements IValidation {
  * ``contracts/constants.json``, the SAME source the task-submit path validates
  * a per-task ``max_budget_usd`` against — so a blueprint cannot persist a
  * per-repo default that a per-task override of the same value would reject.
- * Out-of-range fails at synth rather than deploying a budget the agent would
- * then act on. ``undefined`` is allowed: there is no platform default, and
- * unset deliberately means unlimited.
  *
  * Fractional values ARE valid (unlike ``approvalGateCap``) — a budget is
  * dollars-and-cents, and the minimum is one cent.

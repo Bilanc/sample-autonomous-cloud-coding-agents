@@ -220,21 +220,12 @@ export interface TaskDetail {
   /** OTEL trace id (32-char hex) for cross-plane correlation (#515); null when
    *  unavailable or on tasks that predate the field. */
   readonly otel_trace_id: string | null;
-  readonly max_turns: number | null;
   /** The model the task asked for; null when it runs on its repo's model or the platform default. */
   readonly model_id: string | null;
   readonly max_budget_usd: number | null;
-  /** Rev-5 DATA-1: the Claude Code CLI's own turn count, kept for
-   *  debugging. Not the count `max_turns` limits, and it can exceed the
-   *  limit on a task that never reached it: see ``TaskResult`` in
-   *  ``agent/src/models.py``. Required to match
-   *  ``cdk/src/handlers/shared/types.ts`` (server always emits the field,
-   *  defaulted to ``null`` in ``toTaskDetail`` when absent on the record). */
+  /** Raw turn count reported by Claude Code for diagnostics. */
   readonly turns_attempted: number | null;
-  /** Rev-5 DATA-1: turns that actually completed: the model's answers,
-   *  which is what `max_turns` limits (clamped to it). ``bgagent status``
-   *  shows it against the limit once the task has finished. Required; see
-   *  ``turns_attempted`` above. */
+  /** Model answers completed during the task. */
   readonly turns_completed: number | null;
   /** Whether the task was submitted with ``--trace``. Surfaces in
    *  ``bgagent status --output json`` so scripts can confirm trace
@@ -557,7 +548,6 @@ export interface CreateTaskRequest {
   readonly repo?: string;
   readonly issue_number?: number;
   readonly task_description?: string;
-  readonly max_turns?: number;
   /** One of the deployment's models (``<geo>.<model-id>``), over the repo's model, for this task only. */
   readonly model_id?: string;
   readonly max_budget_usd?: number;
@@ -951,3 +941,6 @@ export const MAX_BUDGET_USD_MIN = 0.01;
 /** Maximum allowed max_budget_usd ($100).
  *  Sourced from ``contracts/constants.json`` via cdk types.ts (#258). */
 export const MAX_BUDGET_USD_MAX = 100;
+
+/** Per-task budget when neither the task nor the repository specifies one. */
+export const MAX_BUDGET_USD_DEFAULT = 25;

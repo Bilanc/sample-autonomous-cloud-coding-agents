@@ -36,7 +36,6 @@ export interface RepoConfig {
   readonly compute_type?: ComputeType;
   readonly runtime_arn?: string;
   readonly model_id?: string;
-  readonly max_turns?: number;
   readonly max_budget_usd?: number;
   /**
    * Token budget of the memory context that hydration loads for this repo
@@ -89,7 +88,6 @@ export interface BlueprintConfig {
   readonly compute_type: ComputeType;
   readonly runtime_arn?: string;
   readonly model_id?: string;
-  readonly max_turns?: number;
   readonly max_budget_usd?: number;
   /** Per-repo memory token budget (#447) surfaced from RepoConfig; hydration applies the platform default when unset. */
   readonly memory_token_budget?: number;

@@ -27,6 +27,7 @@ import type { GithubTokenSecretSource } from './github-token';
 import { geoPrefixOf } from './model-id';
 import { redactSecretArn } from './operator-context';
 import { RepoConfigRow } from './repo-lookup';
+import { MAX_BUDGET_USD_DEFAULT } from './types';
 
 export type FieldSource = 'blueprint' | 'platform';
 
@@ -57,7 +58,6 @@ export const PLATFORM_REPO_DEFAULTS = {
    * healthy stack while every task fails at turn 0 with AccessDenied.
    */
   model_id: 'global.anthropic.claude-opus-5-5',
-  max_turns: 200,
   /** ``DEFAULT_MEMORY_TOKEN_BUDGET`` of ``cdk/src/handlers/shared/memory.ts``; a test holds the two equal. */
   memory_token_budget: 2_000,
   poll_interval_ms: 30_000,
@@ -95,7 +95,6 @@ export interface RepoConfigDisplay {
     readonly compute_type: string;
     readonly runtime_arn?: string;
     readonly model_id: string;
-    readonly max_turns: number;
     readonly max_budget_usd: string;
     readonly memory_token_budget: number;
     readonly poll_interval_ms: number;
@@ -134,7 +133,6 @@ export function formatRepoConfigForDisplay(
   mark('compute_type', config.compute_type !== undefined);
   mark('runtime_arn', config.runtime_arn !== undefined);
   mark('model_id', config.model_id !== undefined);
-  mark('max_turns', config.max_turns !== undefined);
   mark('max_budget_usd', config.max_budget_usd !== undefined);
   mark('memory_token_budget', config.memory_token_budget !== undefined);
   mark('poll_interval_ms', config.poll_interval_ms !== undefined);
@@ -143,7 +141,7 @@ export function formatRepoConfigForDisplay(
 
   const blueprintOverrides: Record<string, unknown> = {};
   for (const key of [
-    'compute_type', 'runtime_arn', 'model_id', 'max_turns', 'max_budget_usd', 'memory_token_budget',
+    'compute_type', 'runtime_arn', 'model_id', 'max_budget_usd', 'memory_token_budget',
     'poll_interval_ms', 'approval_gate_cap', 'system_prompt_overrides',
     'egress_allowlist', 'cedar_policies', 'github_token_secret_arn',
   ] as const) {
@@ -173,10 +171,7 @@ export function formatRepoConfigForDisplay(
       runtime_arn: compute.compute_available && compute.compute_type === 'agentcore'
         ? config.runtime_arn ?? platform.runtimeArn ?? undefined : undefined,
       model_id: config.model_id ?? platformDefaultModelId(platform.bedrockGeoRegion),
-      max_turns: config.max_turns ?? PLATFORM_REPO_DEFAULTS.max_turns,
-      max_budget_usd: config.max_budget_usd !== undefined
-        ? String(config.max_budget_usd)
-        : 'unlimited',
+      max_budget_usd: String(config.max_budget_usd ?? MAX_BUDGET_USD_DEFAULT),
       memory_token_budget: config.memory_token_budget ?? PLATFORM_REPO_DEFAULTS.memory_token_budget,
       poll_interval_ms: config.poll_interval_ms ?? PLATFORM_REPO_DEFAULTS.poll_interval_ms,
       approval_gate_cap: config.approval_gate_cap ?? PLATFORM_REPO_DEFAULTS.approval_gate_cap,
@@ -225,14 +220,8 @@ export function buildRepoShowLines(display: RepoConfigDisplay): RepoShowLine[] {
       text: formatSourcedValue(display.effective.model_id, display.field_sources.model_id),
     },
     {
-      key: 'max_turns',
-      text: formatSourcedValue(String(display.effective.max_turns), display.field_sources.max_turns),
-    },
-    {
       key: 'max_budget_usd',
-      text: display.field_sources.max_budget_usd === 'blueprint'
-        ? `${display.effective.max_budget_usd} (per-blueprint override)`
-        : '(platform default) unlimited',
+      text: formatSourcedValue(display.effective.max_budget_usd, display.field_sources.max_budget_usd),
     },
     {
       key: 'memory_token_budget',

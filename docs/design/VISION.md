@@ -76,7 +76,7 @@ Tenets are durable preferences. They can conflict; resolving conflict is a desig
 
 **Inference and compute dominate spend; the platform must meter, cap, and attribute them.**
 
-- Per-task turns and USD budget, per-user concurrency, and efficient orchestration are product features, not ops afterthoughts.
+- Turn counts and optional USD budgets per task, per-user concurrency, and efficient orchestration are product features, not ops afterthoughts.
 - Expensive paths (extra model calls, redundant hydration, blocking polls) need justification.
 - **In review:** Ask “what does this cost at 500 tasks/month?” and “what happens when the cap is hit?”
 

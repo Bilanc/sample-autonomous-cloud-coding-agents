@@ -182,7 +182,8 @@ describe('repo onboard/offboard', () => {
     expect(ttl).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + REMOVED_REPO_TTL_DAYS * 86400 + 5);
   });
 
-  test('onboardRepo preserves existing optional fields', async () => {
+  test('onboardRepo preserves supported options when restoring an older repository', async () => {
+    // Given a removed repository with a budget and a turn limit
     const { loadRepoConfig } = jest.requireMock('../../src/repo-lookup') as {
       loadRepoConfig: jest.Mock;
     };
@@ -204,9 +205,12 @@ describe('repo onboard/offboard', () => {
       memory_token_budget: 4000,
     });
 
+    // When the operator restores the repository
     await onboardRepo('us-east-1', 'RepoTable', 'acme/a');
 
+    // Then the new row retains the budget and drops the turn limit
     const put = ddbSend.mock.calls[0][0] as PutCommand;
+    expect(put.input.Item).not.toHaveProperty('max_turns');
     expect(put.input.Item?.onboarded_at).toBe('2025-01-01T00:00:00Z');
     expect(put.input.Item?.cedar_policies).toEqual(['policy']);
     // Blueprint-only settings have no flag here: a re-onboard must not drop them.

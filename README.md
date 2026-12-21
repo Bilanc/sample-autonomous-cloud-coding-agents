@@ -38,7 +38,7 @@ https://github.com/user-attachments/assets/7d7356fa-f9f6-43c4-a618-94b5aa4f3f16
 - **Faster cycle time** — tasks execute 24/7, no queue behind a human's calendar
 - **Consistent quality** — every run includes lint, tests, and policy checks by default
 - **Learns over time** — memory records task outcomes and per-repo learnings and feeds them into future runs
-- **Cost-controlled** — per-task budgets, concurrency limits, and Cedar policy enforcement built in
+- **Cost-controlled** — a $25 default budget per task, concurrency limits, and Cedar policy enforcement
 
 ## The Use Case
 
@@ -54,7 +54,7 @@ Key characteristics:
 
 ## How it works
 
-Each task follows a **workflow** — a declarative definition (see [`agent/workflows/`](./agent/workflows/) and [WORKFLOWS.md](./docs/design/WORKFLOWS.md)) that mixes deterministic steps (no LLM, predictable, cheap) with agentic steps (LLM-driven, flexible, expensive). Per-repo settings such as compute, model, and turn limits come from the repository's Blueprint configuration.
+Each task follows a **workflow** — a declarative definition (see [`agent/workflows/`](./agent/workflows/) and [WORKFLOWS.md](./docs/design/WORKFLOWS.md)) that mixes deterministic steps (no LLM, predictable, cheap) with agentic steps (LLM-driven, flexible, expensive). Per-repo settings such as compute, model, and cost budget come from the repository's Blueprint configuration.
 
 1. **Admission** — the orchestrator validates the request, checks concurrency limits, and queues the task if needed.
 2. **Context hydration** — the platform gathers context: task description, GitHub issue or PR review context, and memory from past tasks on the same repo. The agent also loads the repository's `CLAUDE.md` instructions.

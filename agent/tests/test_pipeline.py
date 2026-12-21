@@ -2717,65 +2717,45 @@ class TestInertBuildIsNotReportedAsPassed:
         assert run.ensure_pr.call_args.args[2] is True
 
 
-class TestTurnsCompletedAtTheCap:
-    def test_max_turns_stop_is_clamped_to_the_cap(self):
-        # The runner's count can pass the cap: the CLI may ask the model again without counting
-        # a turn. It marks the max-turns result ``is_error``, so the status is "error".
-        run = _run_pipeline(
-            AgentResult(
-                status="error",
-                error="Agent session error (subtype='error_max_turns')",
-                turns=11,
-                num_turns=11,
-            ),
-            max_turns=10,
-        )
-
-        assert run.result["turns_attempted"] == 11
-        assert run.result["turns_completed"] == 10
-
-
 class TestTurnsCompletedCountsTheAnswers:
-    """``turns_completed`` is the number of answers of the model, which is what
-    ``max_turns`` limits: the runner's count. The CLI's ``num_turns`` is kept as
-    ``turns_attempted``: it grows with every tool result, so it can pass the cap
-    on a task that never reached it."""
+    def test_completed_task_records_all_answers_even_above_the_old_limit(self):
+        # Given a task that continued past the former 100-turn default
+        result = AgentResult(status="success", turns=101, num_turns=120, cost_usd=0.01)
 
-    def test_completed_task_records_its_answers_not_the_cli_count(self):
-        run = _run_pipeline(
-            AgentResult(status="success", turns=62, num_turns=90, cost_usd=0.01),
-            max_turns=80,
+        # When the pipeline records the result
+        run = _run_pipeline(result)
+
+        # Then the model answer count and CLI count both survive
+        assert run.result["turns_completed"] == 101
+        assert run.result["turns_attempted"] == 120
+        assert run.result["turns"] == 120
+
+    def test_budget_stop_preserves_the_turn_counts(self):
+        # Given a run stopped by its dollar budget
+        result = AgentResult(
+            status="error",
+            error="Agent session error (subtype='error_max_budget_usd')",
+            turns=10,
+            num_turns=11,
         )
 
-        assert run.result["turns_completed"] == 62
-        assert run.result["turns_attempted"] == 90
-        assert run.result["turns"] == 90
+        # When the pipeline records the budget stop
+        run = _run_pipeline(result, max_budget_usd=1.5)
 
-    def test_stop_at_the_cap_records_the_cap_and_the_aborted_attempt(self):
-        run = _run_pipeline(
-            AgentResult(
-                status="error",
-                error="Agent session error (subtype='error_max_turns')",
-                turns=10,
-                num_turns=11,
-            ),
-            max_turns=10,
-        )
-
+        # Then the failure and both counts are recorded
+        assert run.result["status"] == "error"
         assert run.result["turns_completed"] == 10
         assert run.result["turns_attempted"] == 11
 
     def test_cli_count_stands_in_when_the_runner_saw_no_answer(self):
-        run = _run_pipeline(
-            AgentResult(
-                status="error",
-                error="Agent session error (subtype='error_max_turns')",
-                num_turns=11,
-            ),
-            max_turns=10,
-        )
+        # Given only the CLI count is available
+        result = AgentResult(status="success", num_turns=11)
 
-        assert run.result["turns_completed"] == 10
+        # When the pipeline records the result
+        run = _run_pipeline(result)
+
+        # Then the full CLI count stands in for the missing answer count
+        assert run.result["turns_completed"] == 11
 
 
 class TestEpisodeRecordsHowTheTaskEnded:
@@ -2802,7 +2782,7 @@ class TestEpisodeRecordsHowTheTaskEnded:
             num_turns=11,
         )
 
-        assert self._run(stopped, max_turns=10) == ("error", "FAILED")
+        assert self._run(stopped) == ("error", "FAILED")
 
     def test_task_completed_over_a_build_that_was_already_red_is_remembered_as_completed(self):
         # The regression-only gate: the build failed before the agent ran and
@@ -3514,6 +3494,25 @@ class TestBatchEntryPoint:
 
             main()
         return capsys.readouterr().out, run_task
+
+    def test_local_run_ignores_the_turn_limit_and_keeps_the_budget(self, monkeypatch):
+        from pipeline import main
+
+        # Given a local run with both the old turn setting and a budget
+        monkeypatch.setenv("REPO_URL", "owner/repo")
+        monkeypatch.setenv("TASK_DESCRIPTION", "Fix the login page")
+        monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
+        monkeypatch.setenv("AWS_REGION", "us-east-1")
+        monkeypatch.setenv("MAX_TURNS", "100")
+        monkeypatch.setenv("MAX_BUDGET_USD", "1.5")
+
+        # When the entry point reads the environment and starts a task
+        with patch("pipeline.run_task", return_value={"status": "success"}) as run_task:
+            main()
+
+        # Then only the budget reaches the pipeline
+        assert "max_turns" not in run_task.call_args.kwargs
+        assert run_task.call_args.kwargs["max_budget_usd"] == 1.5
 
     def test_real_run_does_not_announce_a_dry_run(self, capsys):
         out, run_task = self._main(capsys)

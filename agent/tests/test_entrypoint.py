@@ -151,6 +151,7 @@ class TestTruncate:
 
 class TestBuildConfig:
     def test_valid_config(self):
+        # Given a repository task with the required settings
         config = build_config(
             repo_url="owner/repo",
             task_description="fix bug",
@@ -158,9 +159,14 @@ class TestBuildConfig:
             aws_region="us-east-1",
             task_id="test-id",
         )
-        assert config.repo_url == "owner/repo"
-        assert config.task_id == "test-id"
-        assert config.max_turns == 10  # default
+
+        # When the configuration is serialized
+        fields = config.model_dump()
+
+        # Then it includes the task and repository without a default turn limit
+        assert fields["repo_url"] == "owner/repo"
+        assert fields["task_id"] == "test-id"
+        assert "max_turns" not in fields
 
     def test_missing_repo_url(self):
         with pytest.raises(ValueError, match="repo_url"):
@@ -310,11 +316,10 @@ class TestDiscoverProjectConfig:
 
 class TestBuildSystemPrompt:
     def test_placeholder_substitution(self):
-        # Given a checkout with a configured turn limit
+        # Given a task and its checkout
         config = TaskConfig(
             repo_url="owner/repo",
             task_id="t123",
-            max_turns=50,
             github_token="ghp_test",
             aws_region="us-east-1",
         )
@@ -325,16 +330,13 @@ class TestBuildSystemPrompt:
             notes=["Note 1"],
         )
 
-        # When the same task is given two different turn limits
-        prompt_with_50_turns = _build_system_prompt(config, setup, None, "")
-        config.max_turns = 10
-        prompt_with_10_turns = _build_system_prompt(config, setup, None, "")
+        # When the harness builds the coding prompt
+        prompt = _build_system_prompt(config, setup, None, "")
 
-        # Then the prompt describes the checkout and stays identical across limits
-        assert "owner/repo" in prompt_with_50_turns
-        assert "t123" in prompt_with_50_turns
-        assert "bgagent/t123/fix" in prompt_with_50_turns
-        assert prompt_with_50_turns == prompt_with_10_turns
+        # Then the prompt identifies the repository, task and branch
+        assert "owner/repo" in prompt
+        assert "t123" in prompt
+        assert "bgagent/t123/fix" in prompt
 
     def test_default_agent_keeps_memory_with_an_optional_checkout(self):
         # Given a non-coding task with a repository and prior knowledge
@@ -343,7 +345,6 @@ class TestBuildSystemPrompt:
             requires_repo=False,
             resolved_workflow={"id": "default/agent-v1", "version": "1.0.0"},
             task_id="t1",
-            max_turns=10,
             github_token="ghp_test",
             aws_region="us-east-1",
         )
@@ -371,7 +372,6 @@ class TestBuildSystemPrompt:
         config = TaskConfig(
             repo_url="o/r",
             task_id="t1",
-            max_turns=10,
             github_token="ghp_test",
             aws_region="us-east-1",
         )
@@ -390,7 +390,6 @@ class TestBuildSystemPrompt:
         config = TaskConfig(
             repo_url="o/r",
             task_id="t1",
-            max_turns=10,
             github_token="ghp_test",
             aws_region="us-east-1",
             resolved_assets=[
@@ -482,7 +481,6 @@ class TestBuildSystemPromptWorkflow:
         config = TaskConfig(
             repo_url="owner/repo",
             task_id="test-123",
-            max_turns=100,
             resolved_workflow={"id": "coding/new-task-v1", "version": "1.0.0"},
             github_token="ghp_test",
             aws_region="us-east-1",
@@ -508,7 +506,6 @@ class TestBuildSystemPromptWorkflow:
         config = TaskConfig(
             repo_url="owner/repo",
             task_id="test-123",
-            max_turns=100,
             resolved_workflow={"id": "coding/pr-iteration-v1", "version": "1.0.0"},
             pr_number="42",
             github_token="ghp_test",
@@ -541,7 +538,6 @@ class TestBuildSystemPromptWorkflow:
         config = TaskConfig(
             repo_url="owner/repo",
             task_id="test-123",
-            max_turns=100,
             resolved_workflow={"id": "coding/pr-review-v1", "version": "1.0.0"},
             pr_number="55",
             github_token="ghp_test",
@@ -588,7 +584,6 @@ class TestBuildSystemPromptLinearChannel:
         config = TaskConfig(
             repo_url="o/r",
             task_id="t1",
-            max_turns=10,
             github_token="ghp_test",
             aws_region="us-east-1",
         )
@@ -599,7 +594,6 @@ class TestBuildSystemPromptLinearChannel:
         config = TaskConfig(
             repo_url="o/r",
             task_id="t1",
-            max_turns=10,
             github_token="ghp_test",
             aws_region="us-east-1",
             channel_source="slack",
@@ -611,7 +605,6 @@ class TestBuildSystemPromptLinearChannel:
         config = TaskConfig(
             repo_url="o/r",
             task_id="t1",
-            max_turns=10,
             github_token="ghp_test",
             aws_region="us-east-1",
             channel_source="linear",
@@ -632,7 +625,6 @@ class TestBuildSystemPromptLinearChannel:
         config = TaskConfig(
             repo_url="o/r",
             task_id="t1",
-            max_turns=10,
             github_token="ghp_test",
             aws_region="us-east-1",
             channel_source="linear",
@@ -647,7 +639,6 @@ class TestBuildSystemPromptLinearChannel:
         config = TaskConfig(
             repo_url="o/r",
             task_id="t1",
-            max_turns=10,
             github_token="ghp_test",
             aws_region="us-east-1",
             channel_source="linear",

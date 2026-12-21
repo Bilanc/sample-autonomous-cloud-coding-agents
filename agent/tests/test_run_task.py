@@ -128,7 +128,6 @@ class TestTaskFieldsReachWhatUsesThem:
         fields: dict[str, Any] = {
             "issue_number": "42",
             "anthropic_model": "global.anthropic.claude-sonnet-4-6",
-            "max_turns": 7,  # not 10, which the configuration falls back to
             "max_budget_usd": 1.5,
             "build_command": "npm run build",
             "lint_command": "npm run lint",

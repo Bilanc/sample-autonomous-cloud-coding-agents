@@ -23,7 +23,6 @@ prompt:
     - workspace
     - branch_name
     - default_branch
-    - max_turns
     - setup_notes
     - pr_number
 hydration:
@@ -49,8 +48,6 @@ terminal_outcomes:
 convergence:
   mode: review_submitted
   terminal_outcomes: [review_published]
-limits:
-  max_turns: 100
 promotion_gate:
   requires: [tests:agent/pr_review]
 status: production

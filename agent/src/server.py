@@ -355,7 +355,6 @@ def _run_task_background(
     issue_number: str,
     github_token: str,
     anthropic_model: str,
-    max_turns: int,
     max_budget_usd: float | None,
     aws_region: str,
     task_id: str,
@@ -456,7 +455,6 @@ def _run_task_background(
             issue_number=issue_number,
             github_token=github_token,
             anthropic_model=anthropic_model,
-            max_turns=max_turns,
             max_budget_usd=max_budget_usd,
             aws_region=aws_region,
             task_id=task_id,
@@ -527,7 +525,6 @@ def _extract_invocation_params(inp: dict, request: Request) -> dict:
     # #1: per-repo build/lint verification commands. Empty → agent defaults to mise.
     build_command = inp.get("build_command", "")
     lint_command = inp.get("lint_command", "")
-    max_turns = int(inp.get("max_turns", 0)) or int(os.environ.get("MAX_TURNS", "100"))
     max_budget_usd = float(inp.get("max_budget_usd", 0)) or None
     aws_region = inp.get("aws_region") or os.environ.get("AWS_REGION", "")
     task_id = inp.get("task_id", "")
@@ -640,7 +637,6 @@ def _extract_invocation_params(inp: dict, request: Request) -> dict:
         "issue_number": issue_number,
         "github_token": github_token,
         "anthropic_model": anthropic_model,
-        "max_turns": max_turns,
         "max_budget_usd": max_budget_usd,
         "aws_region": aws_region,
         "task_id": task_id,

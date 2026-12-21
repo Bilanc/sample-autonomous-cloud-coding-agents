@@ -166,7 +166,6 @@ class TaskConfig(BaseModel):
     # those paths silently exercise a different one.
     haiku_model: str = "global.anthropic.claude-haiku-5-5"
     dry_run: bool = False
-    max_turns: int = 10
     max_budget_usd: float | None = None
     system_prompt_overrides: str = ""
     # Per-repo build/lint verification commands. When set (from the blueprint,
@@ -358,7 +357,7 @@ class TokenUsage(BaseModel):
 
 class AgentResult(BaseModel):
     status: str = "unknown"
-    # Answers of the model, counted by the runner: what `max_turns` limits.
+    # Model answers counted by the runner.
     turns: int = 0
     # The Claude Code CLI's own `ResultMessage.num_turns` (0 when no result
     # arrived). A different count: see `TaskResult.turns_attempted`.
@@ -393,19 +392,9 @@ class TaskResult(BaseModel):
     build_passed: bool | None = None
     lint_passed: bool | None = None
     cost_usd: float | None = None
-    # Two counts, because the Claude Code CLI's own one is not the count that
-    # `max_turns` limits:
-    #   * `turns_completed`: the answers of the model, counted by the runner
-    #     and clamped to `max_turns`. This is what the limit counts.
-    #   * `turns_attempted`: the CLI's `ResultMessage.num_turns`, kept raw
-    #     for debugging (the runner's count when the CLI reported none). On a
-    #     run stopped at the limit it is `max_turns + 1`: the attempt the CLI
-    #     aborted is counted. On every other run it grows with each tool
-    #     result rather than with each answer (an answer that calls two tools
-    #     adds two), so it can exceed `max_turns` on a task that never reached
-    #     the limit. The CLI does not document this count: the description is
-    #     of version 2.1.319, to be checked again when the pinned version
-    #     changes.
+    # `turns_completed` counts model answers. `turns_attempted` uses the CLI's
+    # num_turns, which can count several tool results for one answer.
+    # When only one count is available, both fields use it.
     # The legacy `turns` field is retained (= `turns_attempted`) so
     # existing DDB consumers keep working during the transition.
     turns: int | None = None

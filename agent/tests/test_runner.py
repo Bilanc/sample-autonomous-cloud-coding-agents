@@ -43,7 +43,7 @@ from workflow import load_workflow
 def _config(**overrides: Any) -> TaskConfig:
     # Use an explicitly typed dict so ty can see the heterogenous field
     # types across the TaskConfig signature (``bool`` for ``dry_run``,
-    # ``int`` for ``max_turns``, etc.) rather than inferring ``dict[str, str]``
+    # ``float`` for ``max_budget_usd``, etc.) rather than inferring ``dict[str, str]``
     # from the homogeneous base literal.
     base: dict[str, Any] = {
         "repo_url": "owner/repo",
@@ -858,18 +858,18 @@ class TestClarificationToolIsOfferedPerWorkflow:
 
 class TestOptionsOfTheSdkClient:
     """``run_agent`` hands the SDK client one options object. The tool lock, the
-    policy hooks and the limits of the task all travel in it, and the session runs
+    policy hooks and the task budget all travel in it, and the session runs
     without whatever that call leaves out. The helpers that compute the pieces have
     tests of their own; these check that the pieces arrive."""
 
-    def test_session_gets_the_tool_lock_the_hooks_and_the_limits_of_the_task(self, monkeypatch):
-        # Given a coding task with turn and cost limits
-        config = _config(max_turns=7, max_budget_usd=1.5)
+    def test_session_keeps_the_tool_lock_hooks_and_budget_without_a_turn_limit(self, monkeypatch):
+        # Given a task with a spending limit
+        config = _config(max_budget_usd=1.5)
 
         # When the runner configures the SDK client
         run = _run_agent(monkeypatch, _result(), config=config, cwd="/w")
 
-        # Then the task instructions extend Claude Code and the session keeps its controls
+        # Then the SDK receives the budget and tool controls without a turn limit
         options = run.options
         # The one hard lock on the tools that leave work running after the
         # session: under bypassPermissions ``allowed_tools`` restricts nothing.
@@ -884,7 +884,7 @@ class TestOptionsOfTheSdkClient:
             "append": "system",
         }
         assert options.cwd == "/w"
-        assert options.max_turns == 7
+        assert options.max_turns is None
         assert options.max_budget_usd == 1.5
 
     @pytest.mark.parametrize("repo_url", ["", "owner/repo"])
@@ -899,7 +899,8 @@ class TestOptionsOfTheSdkClient:
         # When the runner configures the SDK client
         options = _run_agent(monkeypatch, _result(), config=config).options
 
-        # Then the research instructions remain the entire system prompt
+        # Then the research prompt stays intact and no turn limit is applied
+        assert options.max_turns is None
         assert options.system_prompt == "system"
 
     def test_read_only_task_gets_neither_a_write_tool_nor_the_clarification_tool(self, monkeypatch):
@@ -1073,7 +1074,7 @@ def _turns_of(write: MagicMock) -> list[int]:
 
 
 class TestTurnCount:
-    """A turn is one answer of the model, which is what ``max_turns`` limits. The
+    """A turn is one answer of the model. The
     runner numbers its events by it. The CLI's ``num_turns`` is not this number:
     it grows with every tool result, so an answer that calls two tools adds two."""
 
@@ -1130,7 +1131,7 @@ class TestTurnCount:
 
     def test_run_without_a_result_reports_the_turns_it_saw(self, monkeypatch):
         # No result message (the stream broke off): the task record then takes
-        # its turn counts from this number, and clamps it to max_turns.
+        # its turn counts from this number.
         run = _run_agent(
             monkeypatch,
             _assistant(_thinking("Look at the tests first."), answer="msg_1"),

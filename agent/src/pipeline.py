@@ -559,7 +559,7 @@ def _run_repoless_task(
 
     result = TaskResult(
         status=overall_status,
-        **_agent_result_fields(agent_result, config.max_turns),
+        **_agent_result_fields(agent_result),
         pr_url=None,
         artifact_uri=artifact_uri,
         duration_s=round(duration, 1),
@@ -917,38 +917,7 @@ def _apply_delivery_gate(
     return "error", reason
 
 
-def _compute_turns_completed(
-    turns: int | None,
-    max_turns: int,
-) -> int | None:
-    """Clamp ``turns_completed`` to ``max_turns``.
-
-    ``turns`` is the runner's count of the model's answers, which is what
-    ``max_turns`` limits ("how many turns actually executed"), or the CLI's
-    ``num_turns`` where the runner saw no answer. Either can pass the cap. The
-    runner's does when the CLI asks the model again without counting a turn
-    (in CLI 2.1.319, for example, after an answer that was refused, cut off or
-    empty) or sends a message without an id, which the runner takes for an
-    answer of its own. ``num_turns`` is not the count the cap applies to (see
-    ``models.TaskResult``); ``turns_attempted`` keeps it raw for debugging.
-
-    The agent status is not consulted: the CLI marks a max-turns result
-    ``is_error``, so the runner reports it as ``error``, not ``error_max_turns``,
-    and no status can complete more turns than the cap.
-
-    A ``max_turns`` of 0 is no cap (the SDK hands the CLI a turn limit only for a
-    truthy value) and a negative one is not a count to clamp to, so for both the
-    count is returned as it is.
-
-    Returns ``turns`` as it is when it is ``None`` or 0, so that a missing
-    count is not turned into a number.
-    """
-    if not turns or max_turns <= 0:
-        return turns
-    return min(turns, max_turns)
-
-
-def _agent_result_fields(agent_result: AgentResult | None, max_turns: int) -> dict:
+def _agent_result_fields(agent_result: AgentResult | None) -> dict:
     """The ``TaskResult`` fields that are taken from the agent's result.
 
     One mapping for every terminal write (repo-less, repo-bound and crash), so
@@ -959,7 +928,7 @@ def _agent_result_fields(agent_result: AgentResult | None, max_turns: int) -> di
     if agent_result is None:
         return {}
     usage = agent_result.usage
-    # ``num_turns`` is the CLI's count, not the one ``max_turns`` limits (see ``TaskResult``).
+    # If the CLI never returned a result, only the runner counted turns.
     turns_attempted = agent_result.num_turns or agent_result.turns
     return {
         "agent_status": agent_result.status,
@@ -967,9 +936,7 @@ def _agent_result_fields(agent_result: AgentResult | None, max_turns: int) -> di
         # Legacy field (= turns_attempted) kept for back-compat.
         "turns": turns_attempted,
         "turns_attempted": turns_attempted,
-        "turns_completed": _compute_turns_completed(
-            agent_result.turns or turns_attempted, max_turns
-        ),
+        "turns_completed": agent_result.turns or turns_attempted,
         "session_id": agent_result.session_id or None,
         "input_tokens": usage.input_tokens if usage else None,
         "output_tokens": usage.output_tokens if usage else None,
@@ -1063,7 +1030,6 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
     issue_number: str = "",
     github_token: str = "",
     anthropic_model: str = "",
-    max_turns: int = 100,
     max_budget_usd: float | None = None,
     aws_region: str = "",
     task_id: str = "",
@@ -1125,7 +1091,6 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
         issue_number=issue_number,
         github_token=github_token,
         anthropic_model=anthropic_model,
-        max_turns=max_turns,
         max_budget_usd=max_budget_usd,
         aws_region=aws_region,
         task_id=task_id,
@@ -1876,7 +1841,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
             # Build TaskResult
             result = TaskResult(
                 status=overall_status,
-                **_agent_result_fields(agent_result, config.max_turns),
+                **_agent_result_fields(agent_result),
                 pr_url=pr_url,
                 # None, not True, for a build whose command could not run: the
                 # gate did not run, and write_terminal then stores no verdict.
@@ -1969,7 +1934,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                 status="error",
                 error=combined,
                 task_id=config.task_id,
-                **_agent_result_fields(agent_for_chain, config.max_turns),
+                **_agent_result_fields(agent_for_chain),
                 duration_s=round(time.time() - start_time, 1),
                 trace_s3_uri=crash_trace_s3_uri,
                 # Still inside `with task_span()`, so the id is live — capture it
@@ -2010,8 +1975,7 @@ _PAYLOAD_KEY_ALIASES = {
 
 #: ``run_task`` kwargs that must be coerced to ``str`` — the orchestrator may
 #: emit them as numbers (issue_number, pr_number) and ``run_task`` types them as
-#: strings. ``max_turns`` is coerced to int. Absent keys are left to the
-#: ``run_task`` defaults.
+#: strings. Absent keys are left to the ``run_task`` defaults.
 _PAYLOAD_STR_KEYS = frozenset({"issue_number", "pr_number"})
 
 #: Parameter names ``run_task`` accepts — computed once at import from the REAL
@@ -2059,13 +2023,9 @@ def run_task_from_payload(payload: dict) -> dict:
     meant no Linear/Jira reactions and no channel MCP on ECS, plus ``build_command``,
     ``cedar_policies``, ``base_branch``/``merge_branches``, ``attachments``, etc.
 
-    This maps the payload to ``run_task``'s real signature so no field can be
-    silently dropped again: rename the aliased keys, filter to parameters
-    ``run_task`` actually accepts (unknown keys are ignored, not passed as
-    ``**kwargs`` which ``run_task`` doesn't accept), and coerce the str/int
-    fields the orchestrator may emit as numbers. ``aws_region`` falls back to the
-    ``AWS_REGION`` env var when the payload omits it (the boot command used to
-    supply this explicitly).
+    Map aliases, keep only parameters accepted by ``run_task`` and convert
+    issue and PR numbers to strings. If the payload omits ``aws_region``,
+    use the ``AWS_REGION`` environment variable.
 
     Single source of truth + unit-testable, replacing the untestable inline
     Python string that already drifted once.
@@ -2089,26 +2049,6 @@ def run_task_from_payload(payload: dict) -> dict:
             continue  # let run_task's default apply
         if target in _PAYLOAD_STR_KEYS:
             value = str(value)
-        elif target == "max_turns":
-            # Defensive: a malformed max_turns must not crash the whole boot —
-            # drop it and let run_task's default apply (with a breadcrumb) rather
-            # than raise. Unlike the str keys above, this is the one field with a
-            # non-str coercion, so it also guards the surprising int() cases the
-            # orchestrator never emits but a hand-edited payload might: a bool
-            # (``int(True) == 1``) and a non-integral float (``int(3.9) == 3``)
-            # would both silently become a bogus turn count.
-            if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-                log("WARN", f"run_task_from_payload: ignoring non-integer max_turns {value!r}")
-                continue
-            try:
-                coerced = int(value)
-            except (TypeError, ValueError):
-                log("WARN", f"run_task_from_payload: ignoring non-integer max_turns {value!r}")
-                continue
-            if isinstance(value, float) and coerced != value:
-                log("WARN", f"run_task_from_payload: ignoring non-integral max_turns {value!r}")
-                continue
-            value = coerced
         kwargs[target] = value
 
     kwargs.setdefault("aws_region", os.environ.get("AWS_REGION", ""))
@@ -2153,7 +2093,6 @@ def main():
         issue_number=config.issue_number,
         github_token=config.github_token,
         anthropic_model=config.anthropic_model,
-        max_turns=config.max_turns,
         max_budget_usd=config.max_budget_usd,
         aws_region=config.aws_region,
         system_prompt_overrides=config.system_prompt_overrides,

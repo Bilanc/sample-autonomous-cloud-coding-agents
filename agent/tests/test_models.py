@@ -314,14 +314,15 @@ class TestTaskConfig:
         assert config.base_branch == "develop"
 
     def test_validate_assignment(self):
-        config = TaskConfig(
-            repo_url="owner/repo",
-            github_token="ghp_test",
-            aws_region="us-east-1",
-        )
-        # max_turns should be validated as int
-        config.max_turns = 50
-        assert config.max_turns == 50
+        # Given a task with a valid budget
+        config = TaskConfig(repo_url="owner/repo", aws_region="us-east-1", max_budget_usd=1.5)
+
+        # When a non-numeric budget is assigned
+        with pytest.raises(ValidationError, match="max_budget_usd"):
+            config.max_budget_usd = "invalid"  # ty: ignore[invalid-assignment]
+
+        # Then the original budget is preserved
+        assert config.max_budget_usd == 1.5
 
     def test_trace_true_with_empty_user_id_raises_at_construction(self):
         """trace=True + user_id='' must fail at construction, not at S3 upload."""

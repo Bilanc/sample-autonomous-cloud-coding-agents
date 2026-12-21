@@ -8,7 +8,6 @@ from models import AgentResult
 from pipeline import (
     _apply_delivery_gate,
     _chain_prior_agent_error,
-    _compute_turns_completed,
     _resolve_overall_task_status,
     _starts_with_needs_input_marker,
     _strip_needs_input_marker,
@@ -328,41 +327,6 @@ class TestChainPriorAgentError:
         ar = AgentResult(status="unknown")
         exc = TypeError("bad arg")
         assert _chain_prior_agent_error(ar, exc) == "TypeError: bad arg"
-
-
-class TestComputeTurnsCompleted:
-    """Rev-5 DATA-1: ``turns_completed`` never exceeds ``max_turns``; a count at or
-    below the cap passes through. The agent status plays no part: the runner
-    reports a max-turns stop as ``error``, so a clamp that waited for
-    ``error_max_turns`` never fired."""
-
-    @pytest.mark.parametrize("turns", [3, 5, 6, 7])
-    def test_turns_below_the_cap_pass_through_unchanged(self, turns):
-        # The agent stopped before the cap, cleanly or on an error. No clamp,
-        # and no invented turns.
-        assert _compute_turns_completed(turns, max_turns=10) == turns
-
-    def test_count_above_the_cap_is_clamped(self):
-        assert _compute_turns_completed(11, max_turns=10) == 10
-
-    def test_exact_max_passes_through(self):
-        assert _compute_turns_completed(10, max_turns=10) == 10
-
-    def test_limit_of_zero_is_no_cap(self):
-        # The SDK hands --max-turns to the CLI only for a truthy value, so a run
-        # with max_turns 0 (MAX_TURNS=0 in batch mode, a Blueprint with
-        # agent.maxTurns 0 on ECS) has no turn limit. Its turns are not zero.
-        assert _compute_turns_completed(37, max_turns=0) == 37
-
-    def test_missing_count_round_trips(self):
-        # A missing count must round-trip as None so writers can detect
-        # "no turn counter available" vs "zero turns".
-        assert _compute_turns_completed(None, max_turns=10) is None
-
-    def test_zero_count_round_trips(self):
-        # Zero is treated the same as None (falsy) so we don't clamp it to a
-        # negative / nonsensical value.
-        assert _compute_turns_completed(0, max_turns=10) == 0
 
 
 class TestMaxTurnsStuckEnrichment:

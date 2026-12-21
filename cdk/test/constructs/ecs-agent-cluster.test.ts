@@ -17,6 +17,7 @@
  *  SOFTWARE.
  */
 
+import * as fs from 'fs';
 import * as path from 'path';
 import { App, Aspects, Stack } from 'aws-cdk-lib';
 import { Annotations, Template, Match } from 'aws-cdk-lib/assertions';
@@ -27,10 +28,11 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import { AwsSolutionsChecks } from 'cdk-nag';
+import * as yaml from 'js-yaml';
 import { AgentMemory } from '../../src/constructs/agent-memory';
 import { AgentSessionRole } from '../../src/constructs/agent-session-role';
 import { DEFAULT_BEDROCK_MODEL_IDS } from '../../src/constructs/bedrock-models';
-import { EcsAgentCluster, resolveEcsTaskSizing } from '../../src/constructs/ecs-agent-cluster';
+import { EcsAgentCluster, PRE_PUSH_TEST_HOOKS, resolveEcsTaskSizing } from '../../src/constructs/ecs-agent-cluster';
 import { LinearIdentityVault } from '../../src/constructs/linear-identity-vault';
 
 function createStack(overrides?: {
@@ -261,6 +263,28 @@ describe('EcsAgentCluster construct', () => {
     expect(byName.JEST_MAX_WORKERS).toBe('50%');
     // A key the caller did NOT override keeps the platform value.
     expect(byName.BUILD_VERIFY_TIMEOUT_S).toBe('3600');
+  });
+
+  test('the build task skips every pre-push test hook, and only those', () => {
+    // SKIP names hook ids. A renamed or split hook falls out of it silently: the
+    // agent's push then runs the full suites inside the container (OOM risk) and
+    // can overrun the push deadline, leaving the commits local.
+    const config = yaml.load(
+      fs.readFileSync(path.join(__dirname, '..', '..', '..', '.pre-commit-config.yaml'), 'utf8'),
+    ) as { repos: Array<{ hooks: Array<{ id: string; stages?: string[] }> }> };
+    const prePush = config.repos.flatMap((r) => r.hooks).filter((h) => h.stages?.includes('pre-push'));
+    const testHooks = prePush.map((h) => h.id).filter((id) => id.includes('tests'));
+    expect(testHooks.length).toBeGreaterThan(0);
+    expect(PRE_PUSH_TEST_HOOKS).toEqual(expect.arrayContaining(testHooks));
+    // The security scan must still run on the agent's pushes.
+    for (const hook of prePush.filter((h) => !h.id.includes('tests'))) {
+      expect(PRE_PUSH_TEST_HOOKS).not.toContain(hook.id);
+    }
+
+    const taskDefs = baseTemplate.findResources('AWS::ECS::TaskDefinition');
+    const build = Object.values(taskDefs).find((d) => d.Properties.Cpu === '4096');
+    const env = (build!.Properties.ContainerDefinitions[0].Environment ?? []) as Array<{ Name: string; Value: string }>;
+    expect(env.find((e) => e.Name === 'SKIP')?.Value.split(',')).toEqual([...PRE_PUSH_TEST_HOOKS]);
   });
 
   test('the PLANNING def keeps the 20 GiB default (no EphemeralStorage — a clone+read planner needs no extra disk)', () => {

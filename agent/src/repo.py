@@ -866,11 +866,13 @@ def setup_repo(config: TaskConfig, progress: Any = None) -> RepoSetup:  # noqa: 
     # AND before every `mise run <task>`). ``mise trust <dir>`` trusts only the
     # ROOT ``mise.toml`` — but a monorepo has per-package config ROOTS
     # (``cdk/mise.toml``, ``cli/mise.toml``, ``agent/mise.toml``, ``docs/mise.toml``
-    # here). When ``mise run lint`` fans out into ``//cdk:eslint`` etc. it loads
+    # here). When ``mise run build`` fans out into ``//cdk:eslint`` etc. it loads
     # the nested config, which is UNtrusted → ``mise ERROR Config files … are not
-    # trusted`` → exit 1, and the lint check fails before it starts.
-    # (`mise trust --all` only covers cwd + PARENTS, not children, so it
-    # doesn't help.) Trust every ``mise.toml`` in the clone.
+    # trusted`` → exit 1, and the whole mise task dies in seconds BEFORE
+    # anything compiles. (`mise trust --all` only covers cwd + PARENTS, not
+    # children, so it doesn't help.) Trust every ``mise.toml`` in the clone.
+    # Without this, fresh-clone builds failed the baseline at the trust gate,
+    # indistinguishable in the log from a red build.
     run_cmd(
         ["mise", "trust", repo_dir],
         label="mise-trust",

@@ -856,7 +856,9 @@ export async function hydrateAndTransition(task: TaskRecord, blueprintConfig?: B
     ...(task.trace === true && { trace: true }),
     ...(blueprintConfig?.model_id && { model_id: blueprintConfig.model_id }),
     ...(blueprintConfig?.system_prompt_overrides && { system_prompt_overrides: blueprintConfig.system_prompt_overrides }),
-    // Without overrides, the agent prompt names the default mise commands.
+    // Per-repo build/lint verification commands. Absent → agent defaults
+    // to ``mise run build`` / ``mise run lint``. Set for non-mise repos so
+    // the agent gets the repo's real commands.
     ...(blueprintConfig?.build_command && { build_command: blueprintConfig.build_command }),
     ...(blueprintConfig?.lint_command && { lint_command: blueprintConfig.lint_command }),
     // cedarText is inline blueprint policies ++ resolved registry
@@ -1398,7 +1400,8 @@ async function decrementConcurrency(userId: string): Promise<void> {
  * case, where a child depends on more than one predecessor). Best-effort: a
  * malformed value yields an empty list rather than failing the orchestration —
  * the child still branches off its base, it just won't have the predecessor
- * code merged in. The agent may discover missing dependencies when it runs checks.
+ * code merged in (surfaced as a normal build failure if it actually needed it,
+ * never a silent crash here).
  */
 function parseMergeBranches(raw: string): string[] {
   try {

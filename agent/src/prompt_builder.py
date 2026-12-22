@@ -35,7 +35,8 @@ def build_system_prompt(
     system_prompt = system_prompt.replace("{workspace}", AGENT_WORKSPACE)
     system_prompt = system_prompt.replace("{branch_name}", setup.branch)
     system_prompt = system_prompt.replace("{default_branch}", setup.default_branch)
-    # Give the agent the repository commands so it can choose what to run.
+    # The commands shown to the agent: the Blueprint's, else
+    # the mise defaults (blank counts as unset, as in resolve_verify_argv).
     build_command = config.build_command.strip() or "mise run build"
     lint_command = config.lint_command.strip() or DEFAULT_LINT_COMMAND
     system_prompt = system_prompt.replace("{build_command}", build_command)

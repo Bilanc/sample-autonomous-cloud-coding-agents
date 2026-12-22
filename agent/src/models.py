@@ -168,7 +168,10 @@ class TaskConfig(BaseModel):
     dry_run: bool = False
     max_budget_usd: float | None = None
     system_prompt_overrides: str = ""
-    # The agent uses the build command as guidance.
+    # Per-repo build/lint verification commands. When set (from the blueprint,
+    # via the payload), the agent sees these instead of the hardcoded
+    # ``mise run build`` / ``mise run lint``.
+    # Empty → default to mise. Set for non-mise repos (e.g. ``npm run build``).
     build_command: str = ""
     lint_command: str = ""
     # The pinned workflow this task runs ({"id", "version"}), resolved at the
@@ -315,7 +318,11 @@ class RepoSetup(BaseModel):
     notes: list[str] = []
     lint_before: bool = True
     default_branch: str = "main"
-    # Skip the post-run lint check when the default command was unavailable at setup.
+    # True when the lint verification command is INERT
+    # — could not run at all (no lint task / command not found) AND no explicit
+    # lint_command was configured. In that state lint verification is meaningless
+    # (the default ``mise run lint`` fails for "no such task", not a real lint
+    # error), so lint_passed is treated as inert rather than a genuine FAIL.
     lint_gate_inert: bool = False
     # The branch HEAD sha captured right after checkout, BEFORE the agent runs.
     # On a PR-iteration the post-hooks compare the final HEAD to this to decide
@@ -365,7 +372,11 @@ class TaskResult(BaseModel):
     status: str
     agent_status: str = "unknown"
     pr_url: str | None = None
-    # Keep missing lint results absent from the task record.
+    # Tri-state: True/False once the post-run gate runs; None when it did not
+    # (repo-less workflow has no lint; a crash before post-hooks). The
+    # None case is persisted as "absent" by write_terminal's `is not None` guard,
+    # so the replay bundle reports verification:null rather than a fictional
+    # lint_passed:false for a gate that never executed.
     lint_passed: bool | None = None
     cost_usd: float | None = None
     # `turns_completed` counts model answers. `turns_attempted` uses the CLI's

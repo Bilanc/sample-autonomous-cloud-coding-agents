@@ -8,15 +8,12 @@ pin that path without standing up the full pipeline.
 
 from __future__ import annotations
 
-import subprocess
 from unittest.mock import patch
 
 import pytest
 
 from models import AgentResult, RepoSetup, TaskConfig
 from pipeline import _execute_agent_step
-from post_hooks import ensure_committed
-from repo import _install_commit_hook
 
 
 def _config(workflow_id: str = "coding/new-task-v1") -> TaskConfig:
@@ -82,56 +79,3 @@ class TestExecuteAgentStep:
             pytest.raises(RuntimeError, match="SDK session expired"),
         ):
             _execute_agent_step("p", "s", _config(), _setup(), None, None, None)
-
-
-def _git(repo, *args) -> str:
-    """Run git for real in *repo*, a directory under ``tmp_path``."""
-    done = subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True)
-    return done.stdout.strip()
-
-
-class TestCommitTrailersOfAWorkflowRun:
-    """Exercise the real workflow runner, Git hook and fallback commit with a simulated agent."""
-
-    @pytest.fixture
-    def repo(self, tmp_path, monkeypatch):
-        """Install the hook with the task environment prepared by the pipeline."""
-        repo = tmp_path / "repo"
-        repo.mkdir()
-        # Not the ignore file of the host: git would refuse to add a file it names.
-        monkeypatch.setenv("HOME", str(tmp_path))
-        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-        for role in ("AUTHOR", "COMMITTER"):
-            monkeypatch.setenv(f"GIT_{role}_NAME", "bgagent")
-            monkeypatch.setenv(f"GIT_{role}_EMAIL", "bgagent@noreply.github.com")
-        monkeypatch.setenv("TASK_ID", "task-1")
-        monkeypatch.setenv("PROMPT_VERSION", "1c9c10e027a2")
-        monkeypatch.setenv("WORKFLOW_ID", "default/agent-v1")
-        monkeypatch.setenv("WORKFLOW_STEP", "deliver")
-        _git(repo, "init", "-q")
-        _install_commit_hook(str(repo))
-        return repo
-
-    def test_agent_and_fallback_commits_add_only_the_task_id(self, repo):
-        # Given an agent that commits one edit and leaves another for the fallback
-        async def agent(_p, _s, _c, cwd=None, trajectory=None):
-            (repo / "a.txt").write_text("committed by the agent\n")
-            _git(repo, "add", "a.txt")
-            _git(repo, "commit", "-qm", "feat: add a")
-            (repo / "a.txt").write_text("committed by the agent\nleft uncommitted\n")
-            return AgentResult(status="success")
-
-        setup = RepoSetup(repo_dir=str(repo), branch="bgagent/task-1", default_branch="main")
-
-        # When the workflow runs and the pipeline saves the outstanding edit
-        with patch("runner.run_agent", side_effect=agent):
-            _execute_agent_step("p", "s", _config(), setup, None, None, None)
-        saved = ensure_committed(str(repo))
-
-        # Then both commits identify the task without exposing prompt or workflow details
-        assert saved is True
-        assert _git(repo, "log", "--format=%s") == (
-            "chore(agent): save uncommitted work from session end\nfeat: add a"
-        )
-        for revision in ("HEAD", "HEAD~1"):
-            assert _git(repo, "log", "-1", "--format=%(trailers)", revision) == "Task-Id: task-1"

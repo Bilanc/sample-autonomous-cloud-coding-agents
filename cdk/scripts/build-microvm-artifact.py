@@ -36,7 +36,6 @@ INPUTS = (
     "agent/src",
     "agent/policies",
     "agent/workflows",
-    "agent/prepare-commit-msg.sh",
     "agent/managed-settings.json",
     "contracts",
 )

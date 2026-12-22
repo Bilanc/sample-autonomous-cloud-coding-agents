@@ -403,10 +403,6 @@ Both modes use the same pipeline. The coding workflows are `new_task`, `pr_itera
 7. **Status resolution** — `_resolve_overall_task_status()` maps the agent outcome (success/end_turn/error/unknown) and build gate into a final task status. `agent_status=unknown` (SDK stream ended without a ResultMessage) always fails — success is never inferred from PR or build alone. If a post-hook raises after the agent ran, `_chain_prior_agent_error()` preserves the agent-layer error so it is not masked by the later exception.
 8. **Metrics** — returns duration, disk usage, turn count, cost, and PR URL
 
-### Commit trailers
-
-The pipeline sets `TASK_ID` before the pre-hooks run. The `prepare-commit-msg.sh` hook installed in the clone adds only `Task-Id` to the agent's commits and to the safety-net commit that saves any uncommitted work. It preserves existing trailers, including an existing `Task-Id`.
-
 ## Metrics
 
 After the agent completes, a summary report is printed:
@@ -490,7 +486,6 @@ agent/
 ├── scripts/diagnostics/ Optional ops diagnostics (not bundled in the production image)
 │   ├── test_sdk_smoke.py        Minimal SDK smoke test (ClaudeSDKClient → CLI → Bedrock)
 │   └── test_subprocess_threading.py  Subprocess-in-background-thread verification
-├── prepare-commit-msg.sh Git hook (adds the Task-Id trailer to commits)
 ├── run.sh               Build + run helper for local/server mode with AgentCore constraints
 ├── tests/               pytest unit tests (pythonpath: src/)
 │   ├── test_config.py       Config validation and workflow-resolution tests (requires_repo / read_only / is_pr_workflow, load-failure fallback)

@@ -395,8 +395,8 @@ def _environ_watch() -> Callable[[], set[str]]:
 
 
 class TestWhatATaskLeavesInTheEnvironment:
-    """A task puts into the environment of the process what git, ``gh``, the agent
-    and the commit hook read there, and the credentials of its issue tracker. The
+    """A task puts into the environment of the process what git, ``gh`` and the
+    agent read there, and the credentials of its issue tracker. The
     process can go on after the task: a server that takes the next one, a script,
     this test run. ``run_task`` leaves the environment as it found it."""
 

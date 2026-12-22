@@ -187,7 +187,6 @@ COPY contracts/ /app/contracts/
 # task time; without these files every workflow load fails with
 # ``WorkflowValidationError: workflow '...' not found at /app/workflows/...``.
 COPY agent/workflows/ /app/workflows/
-COPY agent/prepare-commit-msg.sh /app/
 # Claude Code managed settings (#215). The highest-precedence settings layer —
 # loaded regardless of setting_sources and unoverridable by the untrusted cloned
 # repo's project .claude/settings.json. Carries awsCredentialExport so Bedrock

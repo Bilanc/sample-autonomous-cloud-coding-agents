@@ -11,12 +11,14 @@ branches, the git commands run for real against a bare repository under
 import functools
 import os
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 import repo
 import shell
+from post_hooks import ensure_committed
 from tests.conftest import FakeRunCmd, make_task_config
 
 
@@ -49,15 +51,12 @@ def _answer_push_url(run):
 
 
 def _patch_common(monkeypatch, fake: FakeRunCmd):
-    """Patch run_cmd everywhere repo.py reaches it, plus the commit-hook install."""
+    """Patch run_cmd everywhere repo.py reaches it."""
     monkeypatch.setattr(repo, "run_cmd", _answer_push_url(fake))
     # #251 Phase 2: clone/fetch now go through run_cmd_with_backoff. Route it to
     # the same fake so scripted returncodes drive both — the fake ignores the
     # extra retry kwargs (max_attempts/base_delay_s/on_retry/sleep) via **kwargs.
     monkeypatch.setattr(repo, "run_cmd_with_backoff", fake)
-    # _install_commit_hook touches the filesystem; stub it out (it's its own
-    # best-effort path and not under test here).
-    monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
     # The clone is faked here, so the real workspace never gets a
     # `.git`. Stub the pre-clean + git-root backstop (tested directly in
     # TestCloneWorkspaceGuards) so the hermetic clone tests don't trip the
@@ -143,12 +142,34 @@ def _setup_with_real_git(
     monkeypatch.setattr(repo, "AGENT_WORKSPACE", str(tmp_path / "workspace"))
     monkeypatch.setattr(repo, "run_cmd", _answer_push_url(run))
     monkeypatch.setattr(repo, "run_cmd_with_backoff", functools.partial(run, check=False))
-    monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
     monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: default)
     return repo.setup_repo(config)
 
 
 class TestSetupRepoHappyPath:
+    def test_agent_and_fallback_commits_keep_their_messages(self, tmp_path, monkeypatch):
+        # Given a real checkout with the task ID available to Git
+        config = _config()
+        monkeypatch.setenv("TASK_ID", config.task_id)
+        checkout = Path(_setup_with_real_git(monkeypatch, tmp_path, config).repo_dir)
+        _git("config", "user.name", "ABCA Test", cwd=checkout)
+        _git("config", "user.email", "abca-test@example.invalid", cwd=checkout)
+
+        # When the agent commits an edit and the fallback saves a second change
+        message = "Update the README\n\nCo-authored-by: Alice <alice@example.org>"
+        (checkout / "README.md").write_text("First edit\n")
+        _git("add", "README.md", cwd=checkout)
+        _git("commit", "-qm", message, cwd=checkout)
+        (checkout / "README.md").write_text("Second edit\n")
+        saved = ensure_committed(str(checkout))
+
+        # Then neither commit gets an ABCA trailer and the co-author remains
+        assert saved
+        assert _git("log", "-1", "--format=%B", "HEAD~1", cwd=checkout) == message
+        assert _git("log", "-1", "--format=%B", cwd=checkout) == (
+            "chore(agent): save uncommitted work from session end"
+        )
+
     def test_new_task_argv_sequence_and_remote_url_has_no_token(self, monkeypatch):
         fake = _fake_run_cmd()
         _patch_common(monkeypatch, fake)
@@ -581,7 +602,6 @@ class TestBaselineBuildTimeout:
         fake = self._RecordingFake()
         monkeypatch.setattr(repo, "run_cmd", _answer_push_url(fake))
         monkeypatch.setattr(repo, "run_cmd_with_backoff", fake)
-        monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
         # The clone is faked here, so the real workspace never gets a
         # `.git`. Stub the pre-clean + git-root backstop (tested directly in
         # TestCloneWorkspaceGuards) so the hermetic clone tests don't trip the
@@ -603,7 +623,6 @@ class TestBaselineBuildTimeout:
         fake = self._RecordingFake(timeout_on="verify-build-pre")
         monkeypatch.setattr(repo, "run_cmd", _answer_push_url(fake))
         monkeypatch.setattr(repo, "run_cmd_with_backoff", fake)
-        monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
         # The clone is faked here, so the real workspace never gets a
         # `.git`. Stub the pre-clean + git-root backstop (tested directly in
         # TestCloneWorkspaceGuards) so the hermetic clone tests don't trip the
@@ -622,7 +641,6 @@ class TestBaselineBuildTimeout:
         fake = self._RecordingFake(timeout_on="verify-lint-pre")
         monkeypatch.setattr(repo, "run_cmd", _answer_push_url(fake))
         monkeypatch.setattr(repo, "run_cmd_with_backoff", fake)
-        monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
         # The clone is faked here, so the real workspace never gets a
         # `.git`. Stub the pre-clean + git-root backstop (tested directly in
         # TestCloneWorkspaceGuards) so the hermetic clone tests don't trip the
@@ -648,7 +666,6 @@ class TestBaselineBuildTimeout:
         fake = self._RecordingFake(rc_on=("verify-build-pre", 137, "Killed"))
         monkeypatch.setattr(repo, "run_cmd", _answer_push_url(fake))
         monkeypatch.setattr(repo, "run_cmd_with_backoff", fake)
-        monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
         # The clone is faked here, so the real workspace never gets a
         # `.git`. Stub the pre-clean + git-root backstop (tested directly in
         # TestCloneWorkspaceGuards) so the hermetic clone tests don't trip the
@@ -671,7 +688,6 @@ class TestBaselineBuildTimeout:
         fake = self._RecordingFake(rc_on=("verify-build-pre", 1, "TS2345: type error"))
         monkeypatch.setattr(repo, "run_cmd", _answer_push_url(fake))
         monkeypatch.setattr(repo, "run_cmd_with_backoff", fake)
-        monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
         # The clone is faked here, so the real workspace never gets a
         # `.git`. Stub the pre-clean + git-root backstop (tested directly in
         # TestCloneWorkspaceGuards) so the hermetic clone tests don't trip the
@@ -980,7 +996,6 @@ class TestSetupRepoDependencyUnreachable:
         """Wire run_cmd_with_backoff to a real bounded loop over the fake so the
         report/raise path fires, while run_cmd (non-clone commands) stays faked."""
         monkeypatch.setattr(repo, "run_cmd", _answer_push_url(fake))
-        monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
         # The clone is faked here, so the real workspace never gets a
         # `.git`. Stub the pre-clean + git-root backstop (tested directly in
         # TestCloneWorkspaceGuards) so the hermetic clone tests don't trip the
@@ -1023,7 +1038,6 @@ class TestSetupRepoDependencyUnreachable:
         # is NOT patched — the real DNS-bail logic runs.
         monkeypatch.setattr("shell.run_cmd", fake_run_cmd)
         monkeypatch.setattr(repo, "run_cmd", _answer_push_url(fake_run_cmd))
-        monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
         # The clone is faked here, so the real workspace never gets a
         # `.git`. Stub the pre-clean + git-root backstop (tested directly in
         # TestCloneWorkspaceGuards) so the hermetic clone tests don't trip the
@@ -1150,7 +1164,6 @@ class TestSetupRepoDependencyUnreachable:
         the branch."""
         fake = _fake_run_cmd()
         monkeypatch.setattr(repo, "run_cmd", _answer_push_url(fake))
-        monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
         # The clone is faked here, so the real workspace never gets a
         # `.git`. Stub the pre-clean + git-root backstop (tested directly in
         # TestCloneWorkspaceGuards) so the hermetic clone tests don't trip the

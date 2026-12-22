@@ -28,7 +28,7 @@ const BASE_KEY = 'microvm-images/agent-artifact.zip';
 const BUILD_INPUTS = [
   'agent/pyproject.toml', 'agent/uv.lock', 'agent/src/runner.py',
   'agent/policies/test.cedar', 'agent/workflows/test.yaml',
-  'agent/prepare-commit-msg.sh', 'agent/managed-settings.json', 'contracts/constants.json',
+  'agent/src/entrypoint.sh', 'agent/managed-settings.json', 'contracts/constants.json',
 ];
 
 // An executable fake CLI exercises the real shell/Python packagers without
@@ -129,7 +129,7 @@ describe('MicroVM artifact packaging and immutable publication', () => {
     for (const file of BUILD_INPUTS) write(file, `contents of ${file}\n`);
     write('bin/aws', AWS);
     fs.chmodSync(path.join(fixture, 'bin/aws'), 0o755);
-    fs.chmodSync(path.join(fixture, 'agent/prepare-commit-msg.sh'), 0o755);
+    fs.chmodSync(path.join(fixture, 'agent/src/entrypoint.sh'), 0o755);
   });
 
   afterEach(() => {
@@ -174,7 +174,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     expect(archive.status).toBe(0);
     const entries = JSON.parse(archive.stdout);
     expect(Object.keys(entries).sort()).toEqual(['Dockerfile', ...BUILD_INPUTS].sort());
-    expect(entries['agent/prepare-commit-msg.sh'].mode).toBe(0o755);
+    expect(entries['agent/src/entrypoint.sh'].mode).toBe(0o755);
     expect(entries['agent/src/runner.py']).toEqual({ date: [1980, 1, 1, 0, 0, 0], mode: 0o644 });
   });
 

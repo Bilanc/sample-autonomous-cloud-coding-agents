@@ -157,7 +157,7 @@ jobs:
       # only weekly), so a broken Dockerfile or lockfile used to pass every
       # check (#235). Build it here when a file that defines the image differs
       # between the base commit and this checkout: the Dockerfile, .dockerignore
-      # and the four files the Dockerfile copies by name. Of the directories it
+      # and the files the Dockerfile copies by name. Of the directories it
       # copies whole (agent/src, agent/policies, agent/workflows, contracts) only
       # a path that is gone counts, deleted or renamed: an edit or a new file
       # there cannot break the build. The decision is made inside
@@ -171,7 +171,7 @@ jobs:
           IMAGE_BASELINE: ${{ steps.range.outputs.baseline }}
         run: |
           set -euo pipefail
-          changed="$(git diff --name-only "${IMAGE_BASELINE}" HEAD -- agent/Dockerfile agent/pyproject.toml agent/uv.lock .dockerignore agent/prepare-commit-msg.sh agent/managed-settings.json)"
+          changed="$(git diff --name-only "${IMAGE_BASELINE}" HEAD -- agent/Dockerfile agent/pyproject.toml agent/uv.lock .dockerignore agent/managed-settings.json)"
           # --no-renames: a rename then shows as its old path deleted.
           removed="$(git diff --name-only --no-renames --diff-filter=D "${IMAGE_BASELINE}" HEAD -- agent/src agent/policies agent/workflows contracts)"
           if [ -z "${changed}${removed}" ]; then

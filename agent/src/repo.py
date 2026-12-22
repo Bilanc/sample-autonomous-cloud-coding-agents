@@ -1070,9 +1070,6 @@ def setup_repo(config: TaskConfig, progress: Any = None) -> RepoSetup:  # noqa: 
         resolved_diamond_base or pr_base or detect_default_branch(config.repo_url, repo_dir)
     )
 
-    # Install prepare-commit-msg hook for code attribution
-    _install_commit_hook(repo_dir)
-
     # Ensure the cloned HEAD sha is captured for NON-PR workflows too (the PR
     # branch above already set it). A read-only planner echoes this
     # into its plan's ``repo_digest_sha`` so a later revise run can tell if the
@@ -1144,32 +1141,6 @@ def _merge_predecessor_branch(repo_dir: str, pred_branch: str, notes: list[str])
         f"merge aborted — integrate origin/{pred_branch} as part of the task"
     )
     log("SETUP", f"Predecessor merge conflicted, aborted: {pred_branch}")
-
-
-def _install_commit_hook(repo_dir: str) -> None:
-    """Install the prepare-commit-msg hook that adds the Task-Id trailer."""
-    try:
-        hooks_dir = os.path.join(repo_dir, ".git", "hooks")
-        os.makedirs(hooks_dir, exist_ok=True)
-
-        # prepare-commit-msg.sh is at the agent root (/app/ in container, parent of src/)
-        hook_src = os.path.join(os.path.dirname(os.path.dirname(__file__)), "prepare-commit-msg.sh")
-        hook_dst = os.path.join(hooks_dir, "prepare-commit-msg")
-
-        if not os.path.isfile(hook_src):
-            log("ERROR", f"Hook not found at {hook_src}")
-            return
-
-        import shutil
-        import stat
-
-        shutil.copy2(hook_src, hook_dst)
-        current = os.stat(hook_dst).st_mode
-        exec_bits = stat.S_IXUSR | stat.S_IXGRP
-        os.chmod(hook_dst, current | exec_bits)
-        log("SETUP", "Installed prepare-commit-msg hook")
-    except Exception as e:
-        log("WARN", f"Commit hook install failed: {type(e).__name__}: {e}")
 
 
 def _default_branch_of_clone(repo_dir: str) -> str:

@@ -95,7 +95,7 @@ Cross-session, durable memory with semantic search. The agent writes after each 
 
 ### Code attribution
 
-The `Task-Id` trailer links each agent commit to its task. Use that ID to look up the prompt version in the [task replay bundle](./OBSERVABILITY.md#task-replay-bundle).
+Use the task ID from the task record to look up the prompt version in the [task replay bundle](./OBSERVABILITY.md#task-replay-bundle).
 
 ### Review feedback memory
 

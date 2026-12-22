@@ -442,7 +442,7 @@ When the page shows pull requests as not read for long, or as open after they we
 
 ## Code attribution
 
-The Git hook adds only the `Task-Id` trailer to agent commits and the safety-net commit that saves uncommitted work. Use the ID from `git log` to find the prompt version, workflow and step milestones in the [task replay bundle](#task-replay-bundle).
+ABCA leaves commit messages unchanged. Use the task ID from the task record to find the prompt version, workflow and recorded step milestones in the [task replay bundle](#task-replay-bundle).
 
 Task conversations, tool calls, decisions, and outcomes are persisted with metadata (`task_id`, `session_id`, `repo`, `branch`, `commit SHAs`, `pr_url`) in a searchable store. The agent retrieves relevant past context via memory search at task start. See [MEMORY.md](/sample-autonomous-cloud-coding-agents/architecture/memory) for the memory lifecycle and retrieval strategy.
 

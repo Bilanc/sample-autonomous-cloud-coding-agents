@@ -559,7 +559,7 @@ Fields sourced from stores that may not have run for a given task are returned a
 
 - `trace_uri` is `null` when the task ran without `--trace` (or the upload had not completed).
 - `otel_trace_id` is `null` on tasks created before the field existed or that ran with tracing unavailable; `session_id` is the available correlation id in that case.
-- `verification` is `null` when no gate result was persisted. On new runs, `verification.build_passed` is `null` even if the agent ran a build.
+- `verification` is `null` for new runs. Older tasks may have recorded build and lint results.
 - The embedded `events` list is capped both by count (`MAX_REPLAY_EVENTS`) and by total size (`MAX_REPLAY_EVENT_BYTES`, to stay under Lambda's 6 MB response limit — relevant for `--trace` tasks whose events carry large previews); whichever cap trips first truncates the tail. When that happens, `events_truncation` is non-null (`{ reason: "max_events" | "max_bytes", returned_events }`) so a consumer can detect a partial list; it is `null` when the full list fit. Use `GET /v1/tasks/{task_id}/events` for the full paginated feed.
 - Each embedded event has the same shape as the `/events` feed — `event_id`, `event_type`, `timestamp`, `metadata` (always present, `{}` when the event stored none), and the optional correlation envelope (`user_id`, `repo`, `trace_id`) when the source stamped it; the internal `task_id`/`ttl` are stripped.
 
@@ -576,7 +576,7 @@ Fields sourced from stores that may not have run for a given task are returned a
       { "event_id": "01HZX...A", "event_type": "task_started", "timestamp": "2026-06-30T17:00:00.000Z", "metadata": {} }
     ],
     "events_truncation": null,
-    "verification": { "build_passed": null, "lint_passed": true },
+    "verification": null,
     "trace_uri": "s3://<trace-bucket>/traces/<user_id>/01HZX....jsonl.gz",
     "otel_trace_id": "1a2b3c4d5e6f70819293a4b5c6d7e8f9",
     "session_id": "sess-01HZX...",

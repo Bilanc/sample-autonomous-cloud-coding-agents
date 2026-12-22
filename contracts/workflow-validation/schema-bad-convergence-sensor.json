@@ -1,6 +1,6 @@
 {
   "name": "schema-bad-convergence-sensor",
-  "description": "A convergence contract may only require a sensor produced by a matching verification step.",
+  "description": "A workflow cannot require a platform lint result to finish.",
   "workflow": {
     "id": "coding/new-task-v1",
     "version": "1.0.0",
@@ -58,12 +58,12 @@
       "primary": "pr_url"
     },
     "convergence": {
-      "mode": "test_gated",
+      "mode": "human_approved",
       "required_sensors": [
         "verify_lint"
       ],
       "terminal_outcomes": [
-        "pr_opened"
+        "human_approved"
       ]
     },
     "status": "production"

@@ -247,8 +247,7 @@ export interface TaskRecord {
    * on pre-fix / non-PR tasks → the webhook falls back to the newest reply.
    */
   readonly head_sha?: string;
-  /** Whether the post-run lint gate passed (#515). Written with `build_passed`
-   *  at terminal state; absent on tasks that predate the field. */
+  /** Historical lint result. The agent now runs its own checks. */
   readonly lint_passed?: boolean;
   /**
    * OTEL trace id (32-char hex) of the task's root span (#515), captured at
@@ -542,7 +541,7 @@ export interface TaskDetail {
   readonly duration_s: number | null;
   readonly cost_usd: number | null;
   readonly build_passed: boolean | null;
-  /** Post-run lint gate result (#515); null on tasks that predate the field. */
+  /** Historical lint verdict, null when the platform ran no check. */
   readonly lint_passed: boolean | null;
   /** OTEL trace id (32-char hex) for cross-plane correlation (#515); null when
    *  unavailable or on tasks that predate the field. */
@@ -808,9 +807,7 @@ export interface ReplayTruncation {
 
 /**
  * Verification verdict embedded in a {@link ReplayBundle} (#515). Reconstructed
- * from the persisted post-run gate booleans. Either field is ``null`` on tasks
- * that predate the verification-persistence change or whose gate did not run
- * (e.g. a repo-less workflow has no build/lint step).
+ * from historical platform checks. Agent-run checks have no platform verdict.
  */
 export interface VerificationReport {
   readonly build_passed: boolean | null;

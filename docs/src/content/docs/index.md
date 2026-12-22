@@ -40,7 +40,7 @@ Maturity along these axes is a continuum, not a binary. Organizations typically 
 | 1 | Machine-actionable intake | Strong | Typed task schema, CLI/REST API with idempotency keys, HMAC webhooks, input guardrails |
 | 2 | Isolated execution | Strong | AgentCore Runtime MicroVM per task, VPC with private subnets, DNS firewall, per-blueprint scoped credentials |
 | 3 | Durable, replayable orchestration | Partial | Lambda Durable Functions with checkpoint/resume, typed state machine, concurrency drift reconciliation; deterministic replay bundles are planned |
-| 4 | Intrinsic evaluation | Partial | Pre-flight checks, lint verification, Bedrock Guardrails, Cedar tool policy; tiered validation, PR risk classification, and evaluation pipeline are planned |
+| 4 | Intrinsic evaluation | Partial | Pre-flight checks, Bedrock Guardrails, Cedar tool policy; tiered validation, PR risk classification, and evaluation pipeline are planned |
 | 5 | Persistent memory with guardrails | Partial | AgentCore Memory with semantic and episodic strategies, SHA-256 provenance, fail-open writes; trust-aware retrieval, decay, quarantine, and procedural memory are planned |
 | 6 | Observability, attribution, and auditability | Strong | OpenTelemetry spans, operator dashboard, TaskEvents audit trail, model-invocation logging, prompt versioning, per-commit `Task-Id` trailers |
 | 7 | Metered cost, capacity, and blast radius | Partial | Optional per-task USD budgets, per-user concurrency, WAF rate limits, tool-call policy; team/monthly budgets and cost-aware routing are planned |
@@ -72,5 +72,5 @@ Each task follows a **blueprint**  - a hybrid workflow that mixes deterministic 
 1. **Admission**  - the orchestrator validates the request, checks concurrency limits, and queues the task if needed.
 2. **Context hydration**  - the platform gathers context: task description, GitHub issue body, repo-intrinsic knowledge (CLAUDE.md, README), and memory from past tasks on the same repo.
 3. **Pre-flight**  - fail-closed readiness checks verify GitHub API reachability and repository access before consuming compute. Doomed tasks fail fast with a clear reason (`GITHUB_UNREACHABLE`, `REPO_NOT_FOUND_OR_NO_ACCESS`) instead of burning runtime.
-4. **Agent execution**  - the agent runs in an isolated MicroVM with persistent session storage for select caches: clones the repo, creates a branch, edits code, chooses which builds and tests to run, and commits. The orchestrator polls for completion without blocking compute.
-5. **Finalization**  - ABCA checks lint and reports the result in any PR it creates. The orchestrator infers the result (PR created or not), extracts learnings into memory, and updates task status.
+4. **Agent execution**  - the agent runs in an isolated MicroVM with persistent session storage for select caches: clones the repo, creates a branch, edits code, runs the repository’s build and lint checks, and commits. Its final message reports the results and explains any checks it could not run. The orchestrator polls for completion without blocking compute.
+5. **Finalization**  - the orchestrator infers the result (PR created or not), extracts learnings into memory, and updates task status.

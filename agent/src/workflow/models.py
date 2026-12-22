@@ -29,22 +29,19 @@ StepKind = Literal[
     "clone_repo",
     "hydrate_context",
     "run_agent",
-    "verify_lint",
     "ensure_pr",
     "post_review",
     "deliver_artifact",
 ]
 OnFailure = Literal["fail", "continue", "skip_remaining"]
 EnsurePrStrategy = Literal["create", "push_resolve", "resolve"]
-VerifyGate = Literal["strict", "regression_only", "informational"]
 # deliver_artifact target: an open string naming a registered deliverer
 # (workflow.deliverers / DELIVERERS), not a closed enum — a new delivery method
 # is a registered deliverer, not a model/schema change (ADR-014 addendum
 # 2026-06-08). First-party names: s3, comment, s3_and_comment.
 DeliverTarget = str
 TerminalOutcome = Literal["pr_url", "review_posted", "artifact", "comment"]
-ConvergenceMode = Literal["test_gated", "artifact_delivered", "human_approved", "review_submitted"]
-ConvergenceSensor = Literal["verify_lint"]
+ConvergenceMode = Literal["artifact_delivered", "human_approved", "review_submitted"]
 # These are observable signals, unlike artifact-oriented TerminalOutcome values.
 # Mode/outcome coupling is enforced by the loader's JSON Schema pass.
 ConvergenceTerminalOutcome = Literal[
@@ -144,7 +141,6 @@ class Step(BaseModel):
     on_failure: OnFailure = "fail"
     # kind-specific (validated by enum where present):
     strategy: EnsurePrStrategy | None = None
-    gate: VerifyGate | None = None
     target: DeliverTarget | None = None
 
 
@@ -176,7 +172,6 @@ class Convergence(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     mode: ConvergenceMode
-    required_sensors: list[ConvergenceSensor] | None = Field(default=None, min_length=1)
     terminal_outcomes: list[ConvergenceTerminalOutcome]
     early_exit: ConvergenceEarlyExit | None = None
 
@@ -222,7 +217,7 @@ class Workflow(BaseModel):
     required_inputs: RequiredInputs | None = None
     steps: list[Step]
     # Reserved: the schema allows the key and pins it to empty, and nothing
-    # reads it. Post-agent gates are steps.
+    # reads it. Post-agent actions are steps.
     post_hooks: list[str] = Field(default_factory=list, max_length=0)
     terminal_outcomes: TerminalOutcomes
     convergence: Convergence | None = None

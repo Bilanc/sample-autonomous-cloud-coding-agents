@@ -130,8 +130,7 @@ export class ToolGateway extends Construct {
           name: REPO_CONFIG_TOOL_NAME,
           description:
             'Look up the ABCA onboarding configuration for a GitHub repository — its compute '
-            + 'substrate, model, and the build/lint commands ABCA gates PRs against. Use this to '
-            + "align your build verification with what the platform's CI expects for this repo.",
+            + 'substrate, model, and configured build and lint commands. Run both checks when you change code.',
           inputSchema: {
             type: agentcore.SchemaDefinitionType.OBJECT,
             properties: {

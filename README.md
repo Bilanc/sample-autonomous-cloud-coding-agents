@@ -36,7 +36,7 @@ https://github.com/user-attachments/assets/7d7356fa-f9f6-43c4-a618-94b5aa4f3f16
 
 - **Reclaim engineer time** — routine work runs in the background while humans focus on design and decisions
 - **Faster cycle time** — tasks execute 24/7, no queue behind a human's calendar
-- **Consistent quality** — every run includes lint, tests, and policy checks by default
+- **Consistent quality** — the agent runs build and lint checks for code changes. Tool calls go through policy checks
 - **Learns over time** — memory records task outcomes and per-repo learnings and feeds them into future runs
 - **Cost-controlled** — a $25 default budget per task, concurrency limits, and Cedar policy enforcement
 
@@ -59,8 +59,8 @@ Each task follows a **workflow** — a declarative definition (see [`agent/workf
 1. **Admission** — the orchestrator validates the request, checks concurrency limits, and queues the task if needed.
 2. **Context hydration** — the platform gathers context: task description, GitHub issue or PR review context, and memory from past tasks on the same repo. The agent also loads the repository's `CLAUDE.md` instructions.
 3. **Pre-flight** — fail-closed readiness checks verify GitHub API reachability and repository access before consuming compute. Doomed tasks fail fast with a clear reason (`GITHUB_UNREACHABLE`, `REPO_NOT_FOUND_OR_NO_ACCESS`) instead of burning runtime.
-4. **Agent execution** — the agent runs in an isolated MicroVM with persistent session storage for select caches: clones the repo, creates a branch, edits code, chooses which builds and tests to run, and commits. The orchestrator polls for completion without blocking compute.
-5. **Finalization** — ABCA checks lint and reports the result in any PR it creates. The task outcome and learnings are written to memory, and the orchestrator infers the result (PR or commits found) and updates task status.
+4. **Agent execution** — the agent runs in an isolated MicroVM with persistent session storage for select caches: clones the repo, creates a branch, edits code, runs the repository’s build and lint checks, and commits. Its final message reports the results and explains any checks it could not run. The orchestrator polls for completion without blocking compute.
+5. **Finalization** — the task outcome and learnings are written to memory, and the orchestrator infers the result (PR or commits found) and updates task status.
 
 Beyond single tasks:
 

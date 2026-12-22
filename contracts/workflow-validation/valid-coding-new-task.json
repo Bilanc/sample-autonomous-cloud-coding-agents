@@ -58,11 +58,6 @@
         "name": "implement"
       },
       {
-        "kind": "verify_lint",
-        "name": "lint",
-        "gate": "regression_only"
-      },
-      {
         "kind": "ensure_pr",
         "name": "open_pr",
         "strategy": "create"
@@ -70,15 +65,6 @@
     ],
     "terminal_outcomes": {
       "primary": "pr_url"
-    },
-    "convergence": {
-      "mode": "test_gated",
-      "required_sensors": [
-        "verify_lint"
-      ],
-      "terminal_outcomes": [
-        "pr_opened"
-      ]
     },
     "limits": {
       "max_turns": 100

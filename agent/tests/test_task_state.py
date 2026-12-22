@@ -454,7 +454,7 @@ class TestWriteTerminalArtifactUri:
 
 
 class TestWriteTerminalReplayFields:
-    """Keep lint and trace data available for task replay."""
+    """Keep trace data available for task replay."""
 
     @staticmethod
     def _capture(monkeypatch):
@@ -466,19 +466,6 @@ class TestWriteTerminalReplayFields:
 
         monkeypatch.setattr(task_state, "_get_table", lambda: _FakeTable())
         return calls
-
-    def test_failed_lint_is_recorded_without_a_build_verdict(self, monkeypatch):
-        # Given the terminal write for a task with a failed lint check
-        calls = self._capture(monkeypatch)
-
-        # When the result is persisted
-        task_state.write_terminal("t-v", "COMPLETED", {"lint_passed": False})
-
-        # Then the record preserves the failure without inventing a build result
-        expr = calls[0]["UpdateExpression"]
-        assert "build_passed" not in expr
-        assert "lint_passed = :lp" in expr
-        assert calls[0]["ExpressionAttributeValues"][":lp"] is False
 
     def test_otel_trace_id_written_when_present(self, monkeypatch):
         calls = self._capture(monkeypatch)
@@ -493,16 +480,6 @@ class TestWriteTerminalReplayFields:
         calls = self._capture(monkeypatch)
         task_state.write_terminal("t-nootel", "COMPLETED", {"pr_url": "x"})
         assert "otel_trace_id" not in calls[0]["UpdateExpression"]
-
-    def test_lint_omitted_when_none(self, monkeypatch):
-        # Given a task that never ran lint
-        calls = self._capture(monkeypatch)
-
-        # When the result is persisted
-        task_state.write_terminal("t-repoless", "COMPLETED", {"lint_passed": None})
-
-        # Then the replay bundle has no lint verdict
-        assert "lint_passed" not in calls[0]["UpdateExpression"]
 
     def test_conditional_check_failed_with_trace_uri_logs_orphan_diagnostic(
         self,

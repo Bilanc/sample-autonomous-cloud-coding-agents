@@ -90,7 +90,7 @@ function factoryScoreboardWidgets(): cloudwatch.IWidget[] {
       markdown: '## Factory scoreboard\n'
         + "Every user's tasks that finished in the last 30 days, or since the scoreboard was deployed if that is less. "
         + 'The row keeps that window whatever time range the dashboard shows. '
-        + "A verified pull request is one opened after the repository's build passed. "
+        + 'Only tasks with a recorded platform build pass count as verified. Agent-run builds have no platform verdict. '
         + 'The two pull-request widgets count a pull request on the day it was merged or closed, not on the day its task finished, '
         + 'and reach up to 13 days back before the deployment.',
       width: 24,
@@ -190,7 +190,7 @@ export interface TaskDashboardProps {
  * CloudWatch Dashboard providing operator visibility into agent task execution.
  *
  * All metrics are derived from agent application logs via Logs Insights queries:
- * - ``METRICS_REPORT`` — task-level outcomes, cost, duration, build/lint status
+ * - ``METRICS_REPORT`` — task-level outcomes, cost, duration and historical verification results
  * - ``TRAJECTORY_TURN`` — per-turn agent activity (model, thinking, tool calls)
  * - ``TRAJECTORY_RESULT`` — session-level token usage summaries
  *
@@ -307,11 +307,9 @@ export class TaskDashboard extends Construct {
       }),
     );
 
-    // --- Row 3: Build and lint verification ---
-    // The agent writes `null` when no build or lint ran (a task without a
-    // repository, a crashed task, a build command that could not run). The two
-    // patterns match `true` and `false` but not `null`, so that `ispresent`
-    // drops such an event instead of counting it as a failed run.
+    // --- Row 3: Historical build and lint verification ---
+    // Only older harnesses report these booleans. Exclude missing verdicts
+    // so agent-managed checks never count as failures.
     this.dashboard.addWidgets(
       new cloudwatch.LogQueryWidget({
         title: 'Build Pass Rate (24h)',

@@ -50,9 +50,7 @@ class TestExecuteAgentStep:
         assert out is expected
 
     def test_only_runs_agent_step_not_post_hooks(self):
-        # The seam restricts the runner to the run_agent step: deterministic
-        # post-hook handlers (ensure_pr/verify_lint) must NOT fire here — the
-        # inline path owns them.
+        # The inline pipeline handles the PR after the agent step.
         expected = AgentResult(status="success")
 
         async def fake(_p, _s, _c, cwd=None, trajectory=None):
@@ -61,12 +59,10 @@ class TestExecuteAgentStep:
         with (
             patch("runner.run_agent", side_effect=fake),
             patch("post_hooks.ensure_pr") as mock_ensure_pr,
-            patch("post_hooks.verify_lint") as mock_lint,
         ):
             out = _execute_agent_step("p", "s", _config(), _setup(), None, None, None)
         assert out is expected
         mock_ensure_pr.assert_not_called()
-        mock_lint.assert_not_called()
 
     def test_run_agent_failure_reraises_to_preserve_error_contract(self):
         # When the run_agent step's handler raises, run_workflow captures it into

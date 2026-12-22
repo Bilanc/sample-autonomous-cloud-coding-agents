@@ -49,7 +49,6 @@ workflows.
     `cpu`/`memoryLimitMiB`. Factor the container definition into a small helper so both task defs
     share it (avoid drift in grants/env — the ECS-parity bugs in the history all came from one
     task role/env missing something the other had).
-  - Only the larger coding task definition overrides `LINT_VERIFY_TIMEOUT_S` to 3600 seconds.
 - Expose `planningTaskDefinition.taskDefinitionArn` from the construct (new public field, mirror
   `taskDefinition`).
 

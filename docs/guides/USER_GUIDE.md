@@ -1257,11 +1257,11 @@ Every agent session starts the same way: clone the repo, install dependencies, l
 
 ### New task
 
-The agent creates a branch (`bgagent/<task-id>/<short-description>`), reads the codebase to understand the project structure, and implements the requested changes. It chooses which builds and tests to run, commits incrementally, and opens a pull request when done. ABCA does not run a separate build or report a build verdict.
+The agent creates a branch (`bgagent/<task-id>/<short-description>`), reads the codebase to understand the project structure, and implements the requested changes. It runs the repository’s build and lint checks, commits incrementally, and opens a pull request when done. The agent reports the results in its final message, including any checks that failed and the reason for any it could not run. ABCA does not repeat these checks or add their results to the PR.
 
 ### PR iteration
 
-The agent checks out the existing PR branch and reads all review feedback - inline comments, conversation comments, and the current diff. It makes focused changes to address the feedback, chooses which checks to run, and pushes to the same branch. It does not create a new PR; it updates the existing one and posts a comment summarizing what was addressed.
+The agent checks out the existing PR branch and reads all review feedback - inline comments, conversation comments, and the current diff. It makes focused changes to address the feedback, runs the repository’s build and lint checks, and pushes to the same branch. It does not create a new PR; it updates the existing one and posts a comment summarizing what was addressed.
 
 ### PR review
 

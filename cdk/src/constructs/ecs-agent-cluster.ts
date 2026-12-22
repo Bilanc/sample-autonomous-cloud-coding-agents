@@ -232,7 +232,7 @@ export interface EcsTaskSizing {
    * defaults (a key given here wins).
    *
    * The platform sets a few build-tool variables that are only meaningful for the
-   * toolchain a given repo actually uses — a verify timeout, and parallelism caps
+   * toolchain a given repo actually uses — parallelism caps
    * for a mise/jest-shaped build. Those values were measured against one
    * monorepo, so they are this deployment's opinion rather than a universal
    * default: a repo that uses none of those tools ignores them, and a repo that
@@ -504,8 +504,6 @@ export class EcsAgentCluster extends Construct {
     const planningMemory = sizing.planningTaskMemoryMiB ?? DEFAULT_PLANNING_TASK_MEMORY_MIB;
 
     this.taskDefinition = makeTaskDef('TaskDef', buildCpu, buildMemory, {
-      // Preserve the longer lint timeout for large repositories on ECS.
-      LINT_VERIFY_TIMEOUT_S: '3600',
       // Pin the jest test fleet to an ABSOLUTE worker count on ECS. jest's
       // `maxWorkers: 25%` is CORE-relative → 4 workers on this 16-vCPU box.
       // Measured, the test suite at 4 workers peaks at only ~2.2 GB (whole process

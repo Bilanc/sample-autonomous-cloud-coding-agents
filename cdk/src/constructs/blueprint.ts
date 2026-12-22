@@ -163,13 +163,11 @@ export interface BlueprintProps {
 
     /**
      * Build command shown to the agent, defaulting to ``mise run build``.
-     * The agent decides whether to run it.
      */
     readonly buildCommand?: string;
 
     /**
-     * Command the agent runs to LINT the repo (advisory gate). Defaults to
-     * ``mise run lint`` when unset.
+     * Lint command shown to the agent, defaulting to ``mise run lint``.
      */
     readonly lintCommand?: string;
   };

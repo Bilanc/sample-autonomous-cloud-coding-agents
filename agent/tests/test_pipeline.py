@@ -19,7 +19,6 @@ from pipeline import (
     _react_linear_task_finished,
     _should_post_start_comment,
 )
-from post_hooks import VerifyOutcome
 from registry.loader import RegistryAssetLoadError
 
 # Minimal Linear channel metadata for the early-ACK ordering tests.
@@ -88,7 +87,6 @@ class TestCedarPoliciesInjection:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch(
                 "pipeline.ensure_pr",
                 return_value="https://github.com/org/repo/pull/1",
@@ -154,7 +152,6 @@ class TestCedarPoliciesInjection:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch(
                 "pipeline.ensure_pr",
                 return_value="https://github.com/org/repo/pull/1",
@@ -309,7 +306,6 @@ class TestCedarPoliciesInjection:
 
         with (
             patch("pipeline.ensure_committed", side_effect=fake_ensure_committed),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch(
                 "pipeline.ensure_pr",
                 return_value="https://github.com/org/repo/pull/1",
@@ -334,7 +330,7 @@ class TestCedarPoliciesInjection:
 
 
 class TestRepoLessPipeline:
-    """#248 Phase 3: a repo-less workflow runs the agent with no clone/lint/PR."""
+    """#248 Phase 3: a repo-less workflow runs the agent with no clone/PR."""
 
     @staticmethod
     def _mock_span() -> MagicMock:
@@ -910,7 +906,7 @@ class TestRepoLessPipeline:
     ):
         # PR review #296 finding #3: requires_repo:false means repo-OPTIONAL, not
         # repo-forbidden. When a repo IS supplied for default/agent-v1, the agent
-        # must clone/lint/PR (repo-bound path) to match the repo-bound prompt the
+        # must clone/PR (repo-bound path) to match the repo-bound prompt the
         # orchestrator assembled — NOT silently take the repo-less branch and skip
         # the clone. So setup_repo MUST be called here.
         monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
@@ -928,7 +924,6 @@ class TestRepoLessPipeline:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", return_value="https://github.com/org/repo/pull/1"),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -972,13 +967,13 @@ class TestRepoLessPipeline:
     ):
         # A REPO-FUL artifact workflow clones for context but its terminal outcome
         # is a DOCUMENT, not a PR. It must take the repo-bound path (clone), then
-        # deliver the result as an artifact and SKIP the lint/PR post-hooks.
+        # deliver the result as an artifact and SKIP the PR post-hooks.
         #
         # No such workflow ships today, so this uses a synthetic one: the branch is
         # selected by the workflow CONTRACT (terminal_outcomes.primary == artifact
         # AND requires_repo), not by a workflow id, and without a test the branch
         # could be deleted or inverted silently. Getting it wrong means opening an
-        # empty PR for a document task, or running lint that was never wanted.
+        # empty PR for a document task.
         #
         # A coding workflow requires a repository whether its file says so or
         # leaves the line out (the domain default, Workflow.resolved_requires_repo):
@@ -1021,13 +1016,7 @@ class TestRepoLessPipeline:
                 "pipeline._deliver_plan_artifact",
                 return_value="s3://artifacts-bkt/artifacts/artifact-1/result.md",
             ) as mock_deliver,
-            # Stubbed with what the real hooks return, so that a run that takes
-            # the lint and pull-request hooks after all fails in the assertions
-            # below, not on a stub's return value or on a real lint command.
             patch("pipeline.ensure_pr", return_value=None) as mock_ensure_pr,
-            patch(
-                "pipeline.verify_lint", return_value=VerifyOutcome(passed=True)
-            ) as mock_verify_lint,
             patch("pipeline.ensure_committed", return_value=False) as mock_ensure_committed,
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -1044,11 +1033,10 @@ class TestRepoLessPipeline:
                 resolved_workflow={"id": "synthetic/artifact-repoful-v1", "version": "1.0.0"},
             )
 
-        # Repo-bound path ran (clone), plan delivered as artifact, PR/lint skipped.
+        # Repo-bound path ran (clone), plan delivered as artifact, PR skipped.
         mock_setup_repo.assert_called_once()
         mock_deliver.assert_called_once()
         mock_ensure_pr.assert_not_called()
-        mock_verify_lint.assert_not_called()
         mock_ensure_committed.assert_not_called()
         assert result["status"] == "success"
         assert result["pr_url"] is None
@@ -1100,7 +1088,6 @@ class TestCancelSkipsPostHooks:
 
         with (
             patch("pipeline.ensure_committed", mock_ensure_committed),
-            patch("pipeline.verify_lint"),
             patch("pipeline.ensure_pr", mock_ensure_pr),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -1163,7 +1150,6 @@ class TestCancelSkipsPostHooks:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", mock_ensure_pr),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -1220,7 +1206,6 @@ class TestCancelSkipsPostHooks:
         mock_transition = MagicMock()
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", return_value="https://github.com/o/r/pull/9"),
             patch("pipeline.transition_pr_opened", mock_transition),
             patch("pipeline.get_disk_usage", return_value=0),
@@ -1295,7 +1280,6 @@ class TestCancelSkipsPostHooks:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", mock_ensure_pr),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -1377,7 +1361,6 @@ class TestTraceThreading:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch(
                 "pipeline.ensure_pr",
                 return_value="https://github.com/org/repo/pull/1",
@@ -1443,7 +1426,6 @@ class TestTraceThreading:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch(
                 "pipeline.ensure_pr",
                 return_value="https://github.com/org/repo/pull/1",
@@ -1508,7 +1490,6 @@ class TestTraceThreading:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch(
                 "pipeline.ensure_pr",
                 return_value="https://github.com/org/repo/pull/1",
@@ -1574,7 +1555,6 @@ class TestTraceThreading:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch(
                 "pipeline.ensure_pr",
                 return_value="https://github.com/org/repo/pull/1",
@@ -1645,7 +1625,6 @@ class TestTraceS3Upload:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", return_value=None),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -1713,7 +1692,6 @@ class TestTraceS3Upload:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", return_value=None),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -1782,7 +1760,6 @@ class TestTraceS3Upload:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", return_value=None),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -1845,7 +1822,6 @@ class TestTraceS3Upload:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             # A DELIVERED task (a PR was opened) — this test is about trace-upload
             # fail-open, not the no-deliverable delivery gate. Returning a PR keeps
             # the delivery gate out of the picture so the assertion isolates the
@@ -1919,7 +1895,6 @@ class TestTraceS3Upload:
 
         with (
             patch("pipeline.ensure_committed") as mock_ensure_committed,
-            patch("pipeline.verify_lint"),
             patch("pipeline.ensure_pr") as mock_ensure_pr,
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -1998,7 +1973,6 @@ class TestTraceS3Upload:
 
         with (
             patch("pipeline.ensure_committed") as mock_ensure_committed,
-            patch("pipeline.verify_lint"),
             patch("pipeline.ensure_pr") as mock_ensure_pr,
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -2083,7 +2057,6 @@ class TestTraceS3Upload:
 
         with (
             patch("pipeline.ensure_committed"),
-            patch("pipeline.verify_lint"),
             patch("pipeline.ensure_pr"),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -2164,11 +2137,10 @@ class TestTraceCrashPath:
         mock_task_span.return_value = mock_span
 
         # Force a crash after agent completes but before terminal write:
-        # ``verify_lint`` raises, which escapes to the outer except.
+        # ``ensure_pr`` raises, which escapes to the outer except.
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", side_effect=RuntimeError("lint verify boom")),
-            patch("pipeline.ensure_pr", return_value=None),
+            patch("pipeline.ensure_pr", side_effect=RuntimeError("PR creation failed")),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
         ):
@@ -2243,8 +2215,7 @@ class TestTraceCrashPath:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", side_effect=ValueError("original pipeline error")),
-            patch("pipeline.ensure_pr", return_value=None),
+            patch("pipeline.ensure_pr", side_effect=ValueError("original pipeline error")),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
         ):
@@ -2408,7 +2379,6 @@ class TestEarlyAckOrdering:
             patch("pipeline.transition_task_started") as m_transition,
             patch("pipeline.configure_channel_mcp"),
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", return_value="https://github.com/o/r/pull/1"),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -2536,7 +2506,6 @@ def _run_pipeline(
         patch("pipeline.task_span", return_value=span),
         patch("pipeline.task_state") as task_state,
         patch("pipeline.ensure_committed", return_value=False),
-        patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
         patch("pipeline.ensure_pr", return_value=pr_url) as ensure_pr,
         patch("pipeline.get_disk_usage", return_value=0),
         patch("pipeline.print_metrics"),
@@ -2734,7 +2703,7 @@ class TestStepMilestonesOfThePostHooks:
         ]
 
     def test_hold_for_input_announces_no_post_hook_step(self):
-        # Clarify-and-hold runs neither lint nor the pull request.
+        # Clarify-and-hold skips the pull request.
         milestones = self._milestones(_agent_succeeded(clarification_question="Which page?"))
 
         assert milestones[-1] == "agent_execution_complete"
@@ -3037,7 +3006,6 @@ class TestCrashedTaskIsReported:
             patch("pipeline.task_span", return_value=span),
             patch("pipeline.task_state") as task_state,
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", side_effect=RuntimeError("gh pr create timed out")),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics") as print_metrics,
@@ -3165,7 +3133,6 @@ class TestWhatTheAgentStepIsGiven:
             patch("pipeline.task_span", return_value=span),
             patch("pipeline.task_state") as task_state,
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", return_value="https://github.com/o/r/pull/1"),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),

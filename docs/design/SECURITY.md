@@ -160,10 +160,7 @@ flowchart LR
         I[Cedar tool-call policy] --> J[Output secret screening]
         J --> K[Optional cost budget]
     end
-    subgraph Finalization
-        L[Lint verification]
-    end
-    Submission --> Orchestration --> Execution --> Finalization
+    Submission --> Orchestration --> Execution
 ```
 
 | Phase | Policy | Location | Audit |
@@ -179,7 +176,6 @@ flowchart LR
 | Execution | Tool-call policy (Cedar) | `agent/src/hooks.py`, `agent/src/policy.py` | `POLICY_DECISION` telemetry |
 | Execution | Output secret screening | `agent/src/output_scanner.py` | `OUTPUT_SCREENING` telemetry |
 | Execution | Optional cost budget | Claude Agent SDK | Cost in task result |
-| Finalization | Lint verification | `agent/src/post_hooks.py` | Task record and PR body |
 | Infrastructure | DNS Firewall, WAF | CDK constructs | CloudWatch logs |
 
 **Audit gap:** Submission-time rejections currently return HTTP errors without structured audit events. Planned: a unified `PolicyDecisionEvent` schema across all phases (see [GitHub issues](https://github.com/aws-samples/sample-autonomous-cloud-coding-agents/issues)).

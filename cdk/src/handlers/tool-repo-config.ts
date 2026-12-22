@@ -21,8 +21,7 @@
  * AgentCore Gateway Lambda target backing the ``abca_repo_config`` MCP tool
  * (ADR-019 P1 exemplar). The agent, working inside a cloned repo, calls this
  * tool to look up that repo's ABCA onboarding configuration — compute
- * substrate, model, and the build/lint commands the platform will gate its PR
- * against — so it can align its own build verification with what CI expects.
+ * substrate, model, and the build and lint commands to run after code changes.
  *
  * This is the FIRST tool federated through the AgentCore Gateway. It is
  * deliberately minimal and read-only: its job is to prove the substrate-portable

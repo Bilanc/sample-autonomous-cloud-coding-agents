@@ -1,4 +1,4 @@
-"""Repository setup: clone, branch, mise install, initial lint."""
+"""Repository setup: clone, branch, mise install."""
 
 import os
 import re
@@ -634,37 +634,10 @@ def _refuse_pr_from_fork(config: TaskConfig, repo_dir: str, progress: Any) -> No
         )
 
 
-def _run_lint_baseline(argv: list[str], repo_dir: str) -> subprocess.CompletedProcess:
-    """Run the baseline lint command the way the post-agent gate runs it.
-
-    The exec of a command without shell operators fails when its program is not
-    installed or not executable. That comes back as exit 127 with the error as
-    the output, what a shell reports for it, so the baseline is one that could
-    not run, as for the same command inside ``bash -lc``, and the ``OSError``
-    does not end the task before the agent starts. A timeout still raises.
-    """
-    from post_hooks import LINT_VERIFY_TIMEOUT_S, SHELL_COMMAND_NOT_FOUND
-
-    try:
-        return run_cmd(
-            argv,
-            label="verify-lint-pre",
-            cwd=repo_dir,
-            check=False,
-            timeout=LINT_VERIFY_TIMEOUT_S,
-            # Stream live → the full baseline log reaches CloudWatch verbatim
-            # (buffered capture would hide the failing sub-task).
-            stream=True,
-        )
-    except OSError as exc:
-        log("WARN", f"verify-lint-pre: the command could not be started: {exc}")
-        return subprocess.CompletedProcess(argv, SHELL_COMMAND_NOT_FOUND, "", str(exc))
-
-
 def setup_repo(config: TaskConfig, progress: Any = None) -> RepoSetup:  # noqa: C901 -- 28 when the ceiling of 15 was set; must not grow
     """Clone repo, create branch, configure git auth, run mise install.
 
-    Returns a RepoSetup with repo_dir, branch, notes, lint_before, and default_branch.
+    Returns a RepoSetup with repo_dir, branch, notes, and default_branch.
 
     ``progress`` is optional (preserves legacy/test call shape). When present,
     transient clone/fetch retries emit ``dependency_unreachable`` blocker events.
@@ -866,11 +839,9 @@ def setup_repo(config: TaskConfig, progress: Any = None) -> RepoSetup:  # noqa: 
     # AND before every `mise run <task>`). ``mise trust <dir>`` trusts only the
     # ROOT ``mise.toml`` — but a monorepo has per-package config ROOTS
     # (``cdk/mise.toml``, ``cli/mise.toml``, ``agent/mise.toml``, ``docs/mise.toml``
-    # here). When ``mise run lint`` fans out into ``//cdk:eslint`` etc. it loads
-    # the nested config, which is UNtrusted → ``mise ERROR Config files … are not
-    # trusted`` → exit 1, and the lint check fails before it starts.
-    # (`mise trust --all` only covers cwd + PARENTS, not children, so it
-    # doesn't help.) Trust every ``mise.toml`` in the clone.
+    # here). When the agent runs a task that loads a nested config, mise
+    # refuses to run it unless that config is trusted. ``mise trust --all``
+    # only covers cwd and its parents, so trust every ``mise.toml`` in the clone.
     run_cmd(
         ["mise", "trust", repo_dir],
         label="mise-trust",
@@ -898,64 +869,6 @@ def setup_repo(config: TaskConfig, progress: Any = None) -> RepoSetup:  # noqa: 
         notes.append(note)
     else:
         notes.append("mise install: OK")
-
-    from post_hooks import (
-        DEFAULT_LINT_COMMAND,
-        LINT_VERIFY_TIMEOUT_S,
-        is_verify_command_inert,
-        resolve_verify_argv,
-    )
-
-    lint_gate_inert = False
-    if config.read_only:
-        log("SETUP", "Skipping lint baseline for read-only workflow")
-        notes.append("Read-only workflow: skipped pre-agent lint baseline (planning only)")
-        lint_before = True
-    else:
-        # Initial lint baseline (record whether lint passes before agent changes)
-        lint_argv = resolve_verify_argv(config.lint_command, DEFAULT_LINT_COMMAND)
-        lint_cmd_str = " ".join(lint_argv)
-        log("SETUP", f"Running initial lint ({lint_cmd_str})...")
-        # A slow lint check must not stop the agent from starting.
-        try:
-            result = _run_lint_baseline(lint_argv, repo_dir)
-        except subprocess.TimeoutExpired:
-            log(
-                "WARN",
-                f"Initial lint ({lint_cmd_str}) did not finish within "
-                f"{LINT_VERIFY_TIMEOUT_S}s — skipping baseline (not a regression)",
-            )
-            notes.append(
-                f"Initial lint ({lint_cmd_str}) did not finish within "
-                f"{LINT_VERIFY_TIMEOUT_S}s — baseline skipped (not treated as a regression)"
-            )
-            lint_before = True
-            result = None
-        if result is not None and result.returncode != 0:
-            # Distinguish "lint couldn't RUN" (no `mise run lint` task and no
-            # configured lint_command — the default fired and the task doesn't exist)
-            # from a genuine lint failure. The former is INERT: recording it as a
-            # red lint baseline is misleading (e.g. a Node repo with no mise lint
-            # task perpetually shows lint FAIL). Only flag inert for the
-            # unconfigured-default case.
-            if not config.lint_command and is_verify_command_inert(
-                result.returncode, result.stderr
-            ):
-                lint_gate_inert = True
-                lint_before = True  # no real lint baseline → don't treat as a regression source
-                notes.append(
-                    f"Initial lint ({lint_cmd_str}) did not run (no runnable lint task); "
-                    "lint verification is INERT for this repo. Set pipeline.lintCommand in the "
-                    "repo's blueprint (e.g. 'npm run lint') to enable lint reporting."
-                )
-            else:
-                note = f"Initial lint ({lint_cmd_str}) FAILED before agent changes"
-                notes.append(note)
-                lint_before = False
-        elif result is not None:
-            # Ran and passed (the timeout path already noted + set lint_before).
-            notes.append(f"Initial lint ({lint_cmd_str}): OK")
-            lint_before = True
 
     # Detect default branch (used as the PR base + the commit-diff range).
     # - PR tasks: base_branch from the orchestrator (the PR's real base).
@@ -993,9 +906,7 @@ def setup_repo(config: TaskConfig, progress: Any = None) -> RepoSetup:  # noqa: 
         repo_dir=repo_dir,
         branch=branch,
         notes=notes,
-        lint_before=lint_before,
         default_branch=default_branch,
-        lint_gate_inert=lint_gate_inert,
         head_sha_before=head_sha_before,
     )
 
@@ -1005,13 +916,9 @@ def _merge_predecessor_branch(repo_dir: str, pred_branch: str, notes: list[str])
 
     Merges the predecessor branch as the clone holds it so the child sees its
     code. On a clean merge: done. On a CONFLICT: abort the merge (leaving
-    the working tree clean) and record a note. We deliberately do NOT leave
-    the repo in a conflicted state — the agent runs AFTER setup and a
-    half-merged tree would break its lint baseline. Instead the
-    predecessor branch stays in the clone (``origin/<pred_branch>``) and the
-    note tells the agent to integrate it as part of its task. This keeps
-    conflict resolution agent-driven without corrupting the deterministic
-    setup phase.
+    the working tree clean) and record a note so the agent starts from
+    a clean checkout. The predecessor branch stays in the clone
+    (``origin/<pred_branch>``) and the note tells the agent to integrate it.
     """
     pred_res = run_cmd(
         ["git", "show-ref", "--verify", "--quiet", f"refs/remotes/origin/{pred_branch}"],

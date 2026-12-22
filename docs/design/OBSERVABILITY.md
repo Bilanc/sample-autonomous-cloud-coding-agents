@@ -45,11 +45,11 @@ flowchart TB
 |------|----------------|
 | `task.pipeline` | Root span: end-to-end task execution |
 | `task.context_hydration` | GitHub issue fetch + prompt assembly |
-| `task.repo_setup` | Clone, branch, mise install, lint baseline |
+| `task.repo_setup` | Clone, branch, mise install |
 | `task.agent_execution` | Claude Agent SDK invocation |
-| `task.post_hooks` | Safety-net commit, lint verification, PR creation |
+| `task.post_hooks` | Safety-net commit, PR creation |
 
-Root span attributes (`task.id`, `repo.url`, `agent.model`, `agent.cost_usd`, `lint.passed`, `pr.url`, etc.) enable CloudWatch querying and filtering.
+Root span attributes (`task.id`, `repo.url`, `agent.model`, `agent.cost_usd`, `pr.url`, etc.) enable CloudWatch querying and filtering.
 
 **Session correlation**: the AgentCore session ID propagates via OTEL baggage, linking custom spans to AgentCore's built-in session metrics in the CloudWatch GenAI Observability dashboard.
 
@@ -149,7 +149,7 @@ A CloudWatch dashboard (`BackgroundAgent-Tasks-${stackName}`, i.e. the base name
 - Task success rate and count by status
 - Cost per task and turns per task
 - Duration distribution
-- Lint pass rates and historical build pass rates
+- Historical build and lint pass rates
 - AgentCore built-in metrics (invocations, errors, latency)
 - The factory scoreboard, the first row: `ABCA/Factory` metric widgets that cover the last 30 days whatever time range the dashboard shows, for time to verified pull request, time to merged pull request, verified pull requests with no stop for a person, human touchpoints and spend per verified pull request, guardrail stops and blanket approvals, tasks finished per day by outcome, and pull requests merged and closed per day (see [Factory scoreboard](#factory-scoreboard))
 

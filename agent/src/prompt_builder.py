@@ -12,7 +12,6 @@ from config import (
     NEEDS_INPUT_MARKER,
     REPO_LESS_DEFAULT_WORKFLOW_ID,
 )
-from post_hooks import DEFAULT_LINT_COMMAND
 from prompts import get_system_prompt
 from sanitization import sanitize_external_content
 from shell import log
@@ -35,9 +34,9 @@ def build_system_prompt(
     system_prompt = system_prompt.replace("{workspace}", AGENT_WORKSPACE)
     system_prompt = system_prompt.replace("{branch_name}", setup.branch)
     system_prompt = system_prompt.replace("{default_branch}", setup.default_branch)
-    # Give the agent the repository commands so it can choose what to run.
+    # The agent runs both checks, using the configured commands where available.
     build_command = config.build_command.strip() or "mise run build"
-    lint_command = config.lint_command.strip() or DEFAULT_LINT_COMMAND
+    lint_command = config.lint_command.strip() or "mise run lint"
     system_prompt = system_prompt.replace("{build_command}", build_command)
     system_prompt = system_prompt.replace("{lint_command}", lint_command)
     # Clarify-before-spend (UX #4): the new_task workflow references this marker

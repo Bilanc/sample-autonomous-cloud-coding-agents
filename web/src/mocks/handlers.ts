@@ -128,7 +128,7 @@ function simulatedRun(task: TaskDetail, startMs: number): ScheduledChange[] {
     step(18, 'agent_turn', { turn: 3, text_preview: 'Found it: the bounds check lets x reach the map width, one past the last column. Fixing the comparison.' }),
     step(22, 'agent_tool_call', { tool_name: 'Edit', tool_input_preview: `{'file_path': '${file}', 'old_string': 'x <= width'}` }),
     step(26, 'agent_tool_call', { tool_name: 'Bash', tool_input_preview: "{'command': 'npm test', 'description': 'Run the tests'}" }),
-    step(36, 'agent_milestone', { milestone: 'agent_execution_complete' }, { lint_passed: true }),
+    step(36, 'agent_milestone', { milestone: 'agent_execution_complete' }),
     step(38, 'agent_milestone', { milestone: 'step:open_pr:start' }, { status: 'FINALIZING' }),
     step(42, 'agent_milestone', { milestone: 'pr_created' }, {
       pr_number: prNumber,

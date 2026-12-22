@@ -188,9 +188,9 @@ async def _call_gateway(url: str, region: str, tool_suffix: str, arguments: dict
 #: place and the test can assert the tool is registered with it.
 _REPO_CONFIG_DESCRIPTION = (
     "Look up the ABCA onboarding configuration for a GitHub repository — its "
-    "compute substrate, model, and the build/lint commands ABCA gates PRs "
-    "against. Use this to align your build verification with what the "
-    'platform CI expects. The "repo" argument is the "owner/name" slug '
+    "compute substrate, model, and configured build and lint commands. "
+    "Run both checks when you change code. "
+    'The "repo" argument is the "owner/name" slug '
     '(e.g. "aws-samples/my-repo") — usually the repository you are working in.'
 )
 

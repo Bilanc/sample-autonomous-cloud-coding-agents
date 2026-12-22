@@ -1,179 +1,15 @@
-"""Post-agent hooks: lint verification, commit, push, PR creation."""
+"""Post-agent hooks: commit, push, PR creation."""
 
 from __future__ import annotations
 
-import os
 import re
-import shlex
 import subprocess
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from shell import log, run_cmd
 
 if TYPE_CHECKING:
     from models import AgentResult, RepoSetup, TaskConfig
-
-# Repositories can override the default with ``pipeline.lintCommand`` in their blueprint.
-DEFAULT_LINT_COMMAND = "mise run lint"
-
-# Apply the same timeout to the lint baseline and the post-agent check.
-LINT_VERIFY_TIMEOUT_S = int(os.environ.get("LINT_VERIFY_TIMEOUT_S") or 1800)
-
-
-@dataclass
-class VerifyOutcome:
-    """Distinguish lint failures from timeouts, missing commands and infrastructure faults."""
-
-    passed: bool
-    timed_out: bool = False
-    inert: bool = False
-    infra_failed: bool = False
-
-
-# POSIX shell exit code for "command not found".
-SHELL_COMMAND_NOT_FOUND = 127
-
-# What mise says, lower-cased, when a task it was asked for does not exist. The wording
-# depends on what else the repository defines. ``\S+`` keeps the search linear in a long line.
-_MISE_NO_SUCH_TASK = re.compile(r"not found|no task \S+ found|unknown command")
-
-
-def is_verify_command_inert(returncode: int, stderr: str) -> bool:
-    """True when a verify command did not actually RUN (vs ran-and-failed).
-
-    Heuristics (conservative — only the unambiguous "couldn't run" signals):
-      - exit 127: shell "command not found" (e.g. ``gradle`` not installed).
-        mise exits with the status of the task that failed, so a tool missing
-        inside a task is a 127 as well.
-      - mise "no tasks defined" / "no task named", or one of mise's own error
-        lines that says a task does not exist (``_MISE_NO_SUCH_TASK``): the
-        configured (or default ``mise run lint``) task does not exist in the
-        repo. The same words anywhere else in the log are no signal: a build
-        log names mise, a failed test is titled "... is not found", and mise
-        itself warns "no task <name> found, but a non-executable file exists"
-        before it makes that file executable and runs it.
-    """
-    if returncode == SHELL_COMMAND_NOT_FOUND:
-        return True
-    s = (stderr or "").lower()
-    return (
-        "no tasks defined" in s
-        or "no task named" in s
-        or any("mise error" in line and _MISE_NO_SUCH_TASK.search(line) for line in s.splitlines())
-    )
-
-
-# Exit code for a process killed by SIGKILL (128 + 9) — how the OOM-killer and
-# some disk-full kills surface. Paired with the ENOSPC/OOM stderr signatures.
-SIGKILL_EXIT = 137
-
-
-def is_infra_failure(returncode: int, stderr: str) -> bool:
-    """Distinguish disk and memory exhaustion from a command that ran and failed.
-
-    A bare SIGKILL (137) also counts as infrastructure failure. The container
-    OOM killer writes to the kernel log, so stderr can lack an OOM signature.
-    """
-    s = (stderr or "").lower()
-    disk_full = "no space left on device" in s or "enospc" in s or "errno 28" in s
-    oom = "out of memory" in s or "oomkilled" in s or "cannot allocate memory" in s
-    return disk_full or oom or returncode == SIGKILL_EXIT
-
-
-# Shell metacharacters that mean the command can't be a single argv exec and
-# must run through a shell to behave as written. Without this, a configured
-# ``npm ci && npm run lint && npm test`` was shlex-split into one ``npm`` call
-# with ``&&``/``npm``/… as bogus args — ``npm ci`` ran, ignored the rest, exited
-# 0, and the chain's lint/test NEVER ran, so a broken build reported "OK".
-_SHELL_OPERATORS = ("&&", "||", "|", ";", ">", "<", "$(", "`")
-
-# A leading ``VAR=value`` env-assignment prefix (one or more) is shell syntax:
-# ``MISE_EXPERIMENTAL=1 mise //cdk:eslint`` only sets the env when run through a
-# shell. Exec'd directly (shlex-split), the FIRST token ``MISE_EXPERIMENTAL=1``
-# is treated as the program name → ``FileNotFoundError``. Detect it so such a
-# command is routed through ``bash -lc`` like the operator case. NAME must be a
-# valid POSIX env identifier so a plain arg like ``a=b`` in a real program's
-# args (unusual as a leading token, but be precise) is matched only when it truly
-# leads. Without this, a configured ``lint_command`` of ``MISE_EXPERIMENTAL=1 mise
-# //cdk:eslint`` crashed the whole task at exit 1 before lint ran.
-_ENV_ASSIGN_PREFIX = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-
-
-def resolve_verify_argv(command: str | None, default: str) -> list[str]:
-    """Resolve a configured verify command into an argv for :func:`run_cmd`.
-
-    Empty/whitespace/None ``command`` → the default (mise). A plain command with
-    args (``npm run lint``) is ``shlex``-split and exec'd directly. A command
-    that needs a shell to behave as written — it contains shell operators (``&&``,
-    ``|``, ``;``, redirects, command substitution) OR begins with a ``VAR=value``
-    env-assignment prefix — is wrapped as ``bash -lc '<command>'``; otherwise the
-    operators/assignment are passed as literal args to (or AS) the first program
-    and mis-run (chained lint commands would silently no-op; an env-prefixed
-    lint command would exec ``VAR=value`` as the binary and crash).
-
-    A command that ``shlex`` cannot split, one with a quote that is never closed
-    or with a trailing backslash, is wrapped the same way.
-    """
-    cmd = (command or "").strip() or default
-    needs_shell = any(op in cmd for op in _SHELL_OPERATORS) or bool(_ENV_ASSIGN_PREFIX.match(cmd))
-    if needs_shell:
-        return ["bash", "-lc", cmd]
-    try:
-        return shlex.split(cmd)
-    except ValueError:
-        # An exception here ends the task, after the agent's work when the gate resolves the
-        # command. The shell gets the text as written, and its exit status is the gate's result.
-        return ["bash", "-lc", cmd]
-
-
-def verify_lint(repo_dir: str, command: str = "") -> VerifyOutcome:
-    """Run the configured lint command (default ``mise run lint``) and classify the result."""
-    argv = resolve_verify_argv(command, DEFAULT_LINT_COMMAND)
-    log("POST", f"Running post-agent lint ({' '.join(argv)})...")
-    try:
-        result = run_cmd(
-            argv,
-            label="verify-lint-post",
-            cwd=repo_dir,
-            check=False,
-            timeout=LINT_VERIFY_TIMEOUT_S,
-            # Stream the lint output live → full log reaches CloudWatch
-            # verbatim (a buffered summary would hide which sub-task failed).
-            stream=True,
-        )
-    except subprocess.TimeoutExpired:
-        log("WARN", f"Post-agent lint TIMED OUT after {LINT_VERIFY_TIMEOUT_S}s")
-        return VerifyOutcome(passed=False, timed_out=True)
-    except OSError as exc:
-        # A command without shell operators is exec'd directly, and the exec
-        # itself fails when its program is not installed or not executable.
-        # Classify that as what a shell reports for it, exit 127, with the error
-        # as the output: the gate is then inert like the same command inside
-        # ``bash -lc``, and an exec that failed for lack of memory is still an
-        # infrastructure fault.
-        log("WARN", f"Post-agent lint could not be started: {exc}")
-        result = subprocess.CompletedProcess(argv, SHELL_COMMAND_NOT_FOUND, "", str(exc))
-    if result.returncode != 0:
-        stderr = getattr(result, "stderr", "") or ""
-        # Check for resource exhaustion first, even if the command could not start.
-        if is_infra_failure(result.returncode, stderr):
-            log(
-                "WARN",
-                f"Post-agent lint ran out of disk or memory (exit {result.returncode})",
-            )
-            return VerifyOutcome(passed=False, infra_failed=True)
-        if is_verify_command_inert(result.returncode, stderr):
-            log(
-                "WARN",
-                f"Post-agent lint could not RUN (exit {result.returncode}) "
-                "— gate is INERT (command not found / no such task)",
-            )
-            return VerifyOutcome(passed=False, inert=True)
-        log("POST", f"Post-agent lint FAILED (exit {result.returncode})")
-        return VerifyOutcome(passed=False)
-    log("POST", "Post-agent lint: OK")
-    return VerifyOutcome(passed=True)
 
 
 def ensure_committed(repo_dir: str) -> bool:
@@ -556,7 +392,6 @@ def _reconcile_pr_base(repo_dir: str, branch: str, config: TaskConfig, expected_
 def ensure_pr(
     config: TaskConfig,
     setup: RepoSetup,
-    lint_passed: bool,
     *,
     agent_result: AgentResult | None = None,
     strategy: str = "create",
@@ -574,7 +409,7 @@ def ensure_pr(
       the pr_review path).
 
     Returns the PR URL, or None if there are no commits beyond the default
-    branch or PR creation failed. The PR body reports the post-agent lint result.
+    branch or PR creation failed.
     """
     repo_dir = setup.repo_dir
     branch = setup.branch
@@ -670,22 +505,11 @@ def ensure_pr(
     elif config.task_description:
         task_source = f"**Task:** {config.task_description}\n\n"
 
-    lint_status = "PASS" if lint_passed else "FAIL"
-    lint_label = (config.lint_command or DEFAULT_LINT_COMMAND).strip()
-
     cost_line = ""
     if agent_result and agent_result.cost_usd is not None:
-        cost_line = f"- Agent cost: **${agent_result.cost_usd:.4f}**\n"
+        cost_line = f"\n- Agent cost: **${agent_result.cost_usd:.4f}**\n"
 
-    pr_body = (
-        f"## Summary\n\n"
-        f"{task_source}"
-        f"### Commits\n\n"
-        f"```\n{commits}\n```\n\n"
-        f"## Verification\n\n"
-        f"- `{lint_label}` (post-agent): **{lint_status}**\n"
-        f"{cost_line}"
-    )
+    pr_body = f"## Summary\n\n{task_source}### Commits\n\n```\n{commits}\n```\n{cost_line}"
 
     log("POST", f"Creating PR: {pr_title}")
     pr_result = run_cmd(

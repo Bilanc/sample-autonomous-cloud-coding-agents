@@ -256,7 +256,7 @@ class TestBuiltPromptPlaceholders:
 
 
 class TestBuildAndLintCommands:
-    """The prompt names the commands the pipeline runs for the repository."""
+    """The agent runs both repository checks when changing code."""
 
     @staticmethod
     def _prompt(workflow_id: str, notes: tuple[str, ...] = (), **overrides) -> str:
@@ -267,29 +267,51 @@ class TestBuildAndLintCommands:
 
     @pytest.mark.parametrize("workflow_id", sorted(w for w in _PROMPTS if w.startswith("coding/")))
     def test_blueprint_commands_replace_the_mise_defaults(self, workflow_id):
-        prompt = self._prompt(
-            workflow_id, build_command="npm run build", lint_command="npm run lint"
-        )
-        assert "`npm run build`" in prompt
-        assert "`npm run lint`" in prompt
+        # Given a repository with custom build and lint commands
+        build_command = "npm run build"
+        lint_command = "npm run lint"
+
+        # When the agent receives its instructions
+        prompt = self._prompt(workflow_id, build_command=build_command, lint_command=lint_command)
+
+        # Then the agent must run both checks and explain any gaps
+        assert "run both the build (`npm run build`) and lint (`npm run lint`)" in prompt
+        assert "any checks you couldn't run and why" in prompt
         assert "mise run build" not in prompt
         assert "mise run lint" not in prompt
 
     @pytest.mark.parametrize("unset", ["", "  "], ids=["empty", "blank"])
     def test_without_a_blueprint_command_the_mise_defaults_are_named(self, unset):
-        # Empty or blank is "not configured" for the gate (resolve_verify_argv).
+        # Given no configured build or lint commands
+        # When the coding prompt is assembled
         prompt = self._prompt("coding/new-task-v1", build_command=unset, lint_command=unset)
+
+        # Then it includes both default commands
         assert "`mise run build`" in prompt
         assert "`mise run lint`" in prompt
 
-    def test_initial_build_is_not_claimed_for_a_read_only_task(self):
-        # setup_repo skips the build and lint baseline of a read-only workflow and
-        # records the skip in the setup notes.
-        skipped = "Read-only workflow: skipped pre-agent build/lint baseline (planning only)"
-        prompt = self._prompt("coding/pr-review-v1", notes=(skipped,), read_only=True)
-        assert "already been run" not in prompt
-        assert "The platform builds" not in prompt
-        assert f"### Setup results\n\n- {skipped}\n" in prompt
+    def test_read_only_review_does_not_require_a_build_or_lint(self):
+        # Given a read-only review with repository setup notes
+        note = "mise install: OK"
+
+        # When the review prompt is assembled
+        prompt = self._prompt("coding/pr-review-v1", notes=(note,), read_only=True)
+
+        # Then checks apply only to code changes, and setup makes no verification claim
+        assert "When you change code, run both the build" in prompt
+        assert "This is a read-only review" in prompt
+        assert f"### Setup results\n\n- {note}\n" in prompt
+
+    def test_default_agent_checks_each_repository_it_changes(self):
+        # Given a session where the agent may work in multiple repositories
+        config = _config(resolved_workflow={"id": "default/agent-v1", "version": "1.0.0"})
+
+        # When the default prompt is assembled
+        prompt = build_repoless_system_prompt(config, None, "")
+
+        # Then the agent owns both checks and reports missing verification
+        assert "run both the build and lint checks in each affected repository" in prompt
+        assert "any checks you couldn't run and why" in prompt
 
 
 class TestSanitizeMemoryContent:

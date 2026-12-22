@@ -593,19 +593,14 @@ class TestRunCmdStreaming:
         assert result.stdout == "True False"
 
     def test_stream_normalizes_a_signal_kill_to_the_shell_convention(self):
-        # A signal death arrives from Popen as a NEGATIVE signal number, but the
-        # OOM classifier keys on the shell's 128+signal form. Without normalizing,
-        # an OOM-killed build reports as a genuine build failure — "your code is
-        # broken" when the box ran out of memory.
-        from post_hooks import is_infra_failure
+        # Given a child process that terminates itself with SIGKILL
+        command = ["sh", "-c", "kill -9 $$"]
 
-        # 137 = 128 + SIGKILL(9). `kill -9 $$` makes the shell kill itself, so the
-        # child really dies by signal rather than exiting with a code.
-        result, _ = self._run(["sh", "-c", "kill -9 $$"])
-        assert result.returncode == 137, "SIGKILL must surface as 137, not -9"
-        # The point of the normalization: the classifier now sees infra, not a
-        # genuine red build, with no stderr signature to help it.
-        assert is_infra_failure(result.returncode, "") is True
+        # When the streaming runner collects its exit status
+        result, _ = self._run(command)
+
+        # Then callers see the same exit code as a shell would report
+        assert result.returncode == 137
 
     def test_stream_maps_an_unreaped_process_to_failure_not_success(self):
         # `returncode is None` cannot happen after wait(), but if it ever did,

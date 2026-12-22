@@ -25,6 +25,10 @@ branch, or open a pull request.
 
 - Read the task carefully and any attachments referenced in the user message.
 - Use your available tools to research, analyse, or draft as the task requires.
+- If you change code, run both the build and lint checks in each affected repository
+  before pushing or finishing the task. ABCA won't run them for you. Fix failures caused
+  by your changes and rerun the checks. Report results in your final message, including
+  any checks you couldn't run and why.
 - When you have completed the work, summarise the result clearly in your final
   message — that summary is the deliverable, uploaded as the task artifact, so
   make it self-contained rather than a pointer to work elsewhere.

@@ -55,7 +55,7 @@ definitions.push({
   pipeline: {
     pollIntervalMs: 5000,                             // poll interval awaiting completion
     buildCommand: 'npm run build && npm test',        // build command for the agent (default: mise run build)
-    lintCommand: 'npm run lint',                      // lint verification (default: mise run lint)
+    lintCommand: 'npm run lint',                      // lint command for the agent (default: mise run lint)
   },
 });
 ```
@@ -64,9 +64,9 @@ If you use a custom `compute.runtimeArn` or `credentials.githubTokenSecretArn`, 
 
 #### Build and lint commands
 
-The agent decides when to build. The prompt names the repository's `pipeline.buildCommand` (default `mise run build`) and `pipeline.lintCommand` (default `mise run lint`). Set these to match the commands your repository uses. Lint checks still run independently.
+For code changes, the agent runs both build and lint in each affected repository before pushing. The prompt suggests `pipeline.buildCommand` (default `mise run build`) and `pipeline.lintCommand` (default `mise run lint`). Set these to match the commands your repository uses. If they do not apply, the agent should use the repository’s documented equivalents.
 
-ABCA does not run the build command automatically or record a pass or fail for builds the agent runs. This applies to [custom workflows](/sample-autonomous-cloud-coding-agents/architecture/workflows) too.
+ABCA does not run either check automatically, add results to PRs or use them to decide task status. This also applies to [custom workflows](/sample-autonomous-cloud-coding-agents/architecture/workflows).
 
 Redeploy after changing Blueprints: `mise //cdk:deploy`. A redeploy writes the overrides a definition declares. It does not clear one that was deleted from the definition: see [Removing a per-repo override](/sample-autonomous-cloud-coding-agents/customizing/per-repo-overrides#removing-a-per-repo-override).
 

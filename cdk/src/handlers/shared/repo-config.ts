@@ -47,8 +47,7 @@ export interface RepoConfig {
   readonly github_token_secret_arn?: string;
   readonly poll_interval_ms?: number;
   /**
-   * Build and lint commands shown to the agent. The agent chooses when
-   * to build. The platform checks lint independently.
+   * Suggested commands for the agent to build and lint code changes.
    */
   readonly build_command?: string;
   readonly lint_command?: string;

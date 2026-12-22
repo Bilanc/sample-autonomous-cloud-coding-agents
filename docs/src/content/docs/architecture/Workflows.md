@@ -2,7 +2,7 @@
 title: "Workflows (workflow-driven tasks)"
 ---
 
-A **workflow** is a versioned, declarative document that describes how the agent should execute one *kind* of task: the ordered steps to run inside the container, the system prompt, the agent configuration (tools, MCP servers, skills, plugins, rules, Cedar policy), what context to hydrate, the post-execution gates, and what "done" means. Workflows replaced the hardcoded `task_type` branches that used to be scattered across the Python agent runtime (`pipeline.py`, `post_hooks.py`, `repo.py`, `prompts/`) with a single **step runner** that interprets the workflow file.
+A **workflow** is a versioned, declarative document that describes how the agent should execute one *kind* of task: the ordered steps to run inside the container, the system prompt, the agent configuration (tools, MCP servers, skills, plugins, rules, Cedar policy), what context to hydrate, the post-execution steps, and what "done" means. Workflows replaced the hardcoded `task_type` branches that used to be scattered across the Python agent runtime (`pipeline.py`, `post_hooks.py`, `repo.py`, `prompts/`) with a single **step runner** that interprets the workflow file.
 
 The three former task types — `new_task`, `pr_iteration`, `pr_review` — are now first-party workflows (`coding/new-task-v1`, `coding/pr-iteration-v1`, `coding/pr-review-v1`). The `task_type` enum is **removed**; `workflow_ref` is the only task-selection field on the API. New domains (research, document drafting, data analysis) are new workflow files, not new orchestrator branches. A workflow can declare `requires_repo: false`, enabling **repo-optional tasks**: knowledge work with no GitHub clone and no PR scaffolding.
 
@@ -67,7 +67,7 @@ flowchart TB
 
 ### Workflow file
 
-A versioned document (**YAML** for authoring; validated against a **JSON Schema** — see [Schema](#workflow-file-schema)). It declares identity, domain, repo-dependence, the ordered `steps`, the agent configuration (`agent_config`), the prompt, hydration requirements, and terminal outcomes. (Post-agent gates are expressed as `steps`, not a separate `post_hooks` list — see the note under [the schema](#workflow-file-schema).) Workflow files live under `agent/workflows/<domain>/<id>.yaml` in the container image for first-party workflows, and are resolvable from the registry (#246) for published ones.
+A versioned document (**YAML** for authoring; validated against a **JSON Schema** — see [Schema](#workflow-file-schema)). It declares identity, domain, repo-dependence, the ordered `steps`, the agent configuration (`agent_config`), the prompt, hydration requirements, and terminal outcomes. (Post-agent actions are expressed as `steps`, not a separate `post_hooks` list — see the note under [the schema](#workflow-file-schema).) Workflow files live under `agent/workflows/<domain>/<id>.yaml` in the container image for first-party workflows, and are resolvable from the registry (#246) for published ones.
 
 ### Step runner
 
@@ -103,12 +103,12 @@ A workflow file has the following top-level fields. (Full machine-readable schem
 | `steps` | Step[] | ✓ | Ordered pipeline phases (see [Step kinds](#step-kinds)). |
 | `required_inputs` | object | – | Validation contract, e.g. `{ one_of: [issue_number, task_description] }` or `{ all_of: [pr_number] }`. Replaces the scattered required-input checks. |
 | `terminal_outcomes` | object | ✓ | What "done" *produces* — `pr_url` \| `review_posted` \| `artifact` \| `comment`. Records the expected artifact; it does **not** override success inference (see [Success inference](#success-inference-terminal-outcomes-and-convergence)). |
-| `convergence` | object | – | How a harness decides the task is done: `{ mode, required_sensors?, terminal_outcomes, early_exit? }`. Optional for backward compatibility; validated at workflow load. In v1 this is declarative metadata and does not change runtime finalization. |
+| `convergence` | object | – | How a harness decides the task is done: `{ mode, terminal_outcomes, early_exit? }`. Optional for backward compatibility; validated at workflow load. In v1 this is declarative metadata and does not change runtime finalization. |
 | `limits` | object | – | Optional workflow metadata. The orchestrator uses the [task or repository budget](/sample-autonomous-cloud-coding-agents/architecture/repo-onboarding#override-precedence) for execution. |
 | `promotion_gate` | object | – | The check contract a version must pass to reach `production` (see [Promotion is earned, not set](#promotion-is-earned-not-set)). `{ requires: [<check ids>] }` — pre-#236 a concrete test target (`tests:agent/new_task`); post-#236 an eval id (`eval:web-research-quality`). Optional until #236; absent ⇒ test-tier fallback. |
 | `status` | enum | ✓ | `draft` \| `validated` \| `production` \| `deprecated`. Only `production` resolves for normal tasks. |
 
-> `post_hooks` (named in issue #248) is **reserved and not interpreted** — the schema pins it to empty. Post-agent gates are authored as `steps` (`verify_lint`, `ensure_pr`, `deliver_artifact`, …) to avoid two ways to express the same thing with undefined precedence.
+> `post_hooks` (named in issue #248) is **reserved and not interpreted** — the schema pins it to empty. Post-agent actions are authored as `steps` (`ensure_pr`, `deliver_artifact`, …) to avoid two ways to express the same thing with undefined precedence.
 
 ### Step kinds
 
@@ -116,19 +116,16 @@ Steps are the unit the runner interprets. Each has a `kind`, an optional `name`,
 
 | Step kind | Side | Purpose | Notes |
 |---|---|---|---|
-| `clone_repo` | deterministic | Clone, select branch, run `mise trust`/`install` and collect a lint baseline for writable workflows | Forbidden when `requires_repo:false`. Replaces `setup_repo`. |
+| `clone_repo` | deterministic | Clone, select branch, run `mise trust`/`install` | Forbidden when `requires_repo:false`. Replaces `setup_repo`. |
 | `hydrate_context` | deterministic | Assemble prompt from declared `hydration` sources | Mostly done orchestrator-side; this step consumes the `HydratedContext` payload. |
 | `run_agent` | agentic | The Claude Agent SDK loop with the workflow's prompt + `agent_config` | Exactly one per workflow. Today only one `run_agent` is ever called (`pipeline.py`), so this is an emergent property the schema now *promotes to an enforced constraint*; multi-agent loops are out of scope (#99). |
-| `verify_lint` | deterministic | Run `mise run lint` | Optional gate (`gate` field, see below); advisory unless declared. |
 | `ensure_pr` | deterministic | Create / push+resolve / resolve-only a PR | Strategy chosen by step config (`create` \| `push_resolve` \| `resolve`), replacing the `post_hooks.ensure_pr` task_type branch. |
 | `post_review` | deterministic | Post a GitHub review (Reviews API) | For review workflows (e.g. `coding/pr-review-v1`). |
 | `deliver_artifact` | deterministic | Upload a produced artifact (S3) / post a comment | Repo-less terminal delivery for knowledge work. |
 
 Each step declares `on_failure: fail | continue | skip_remaining` (default `fail`) so the runner's error behavior is explicit and matches today's fail-closed default.
 
-The agent decides whether to run the repository’s build command. ABCA runs no build before or after the agent, emits no build milestones and leaves `build_passed` unset.
-
-**The `gate` field on `verify_lint`.** The default `regression_only` fails the task only if lint passed before the agent ran and failed afterwards. `strict` fails on any lint failure and `informational` never fails the task. A `read_only` workflow never gates on lint. The runner and the coding pipeline share `gate_status` in `agent/src/workflow/runner.py`. In the coding pipeline, lint is advisory when the step is absent or its `on_failure` is `continue` or `skip_remaining`. The pipeline still runs `ensure_pr` after a lint failure so the agent's work can be reviewed even when the task is marked failed.
+For code changes, the agent runs the repository’s build and lint checks and reports failures or unavailable checks. ABCA offers the repository commands as suggestions in the prompt. Neither check runs as a workflow step or determines the task status.
 
 ### Convergence contract
 
@@ -136,12 +133,11 @@ The agent decides whether to run the repository’s build command. ABCA runs no 
 
 | Field | Required | Meaning |
 |---|---|---|
-| `mode` | ✓ | `test_gated` \| `artifact_delivered` \| `human_approved` \| `review_submitted`. Non-test modes require their matching terminal outcome. |
-| `required_sensors` | For `test_gated` | Verification results a conforming harness would evaluate using their step's existing `gate` semantics. The only sensor is `verify_lint`. It requires a matching step at load time. |
+| `mode` | ✓ | `artifact_delivered` \| `human_approved` \| `review_submitted`. Each mode requires its matching terminal outcome. |
 | `terminal_outcomes` | ✓ | Observable convergence signals: `pr_opened` \| `review_published` \| `artifact_delivered` \| `human_approved`. At least one is required. |
 | `early_exit.allow_on_policy_deny` | – | Declares that a policy denial may terminate without the normal terminal outcome. Defaults to `false`. |
 
-This field is distinct from the required top-level `terminal_outcomes` object. The top-level object identifies the result artifact consumed by existing finalization (`pr_url`, `review_posted`, `artifact`, or `comment`). `convergence.terminal_outcomes` names the external signal a harness should observe before considering the workflow complete. For example, a coding workflow can produce a `pr_url` and declare `pr_opened` as its convergence signal.
+This field is distinct from the required top-level `terminal_outcomes` object. The top-level object identifies the result artifact consumed by existing finalization (`pr_url`, `review_posted`, `artifact`, or `comment`). `convergence.terminal_outcomes` names the external signal a harness should observe before considering the workflow complete. For example, `coding/pr-review-v1` produces a `pr_url` and declares `review_published` as its convergence signal.
 
 The v1 implementation is intentionally descriptive: it parses and exposes the contract but does not branch on it in `runner.py`, emit a new event, or replace `_resolve_overall_task_status`. Existing workflows without the optional block retain their current behavior.
 
@@ -237,15 +233,15 @@ def run_workflow(workflow: Workflow, config: TaskConfig, hc: HydratedContext) ->
     return WorkflowResult.from_outcomes(ctx, workflow.terminal_outcomes)
 ```
 
-`pipeline.run_task` becomes a thin caller: resolve the workflow, build config + system prompt from it, then `run_workflow(...)`. The existing helpers (`setup_repo`, `run_agent`, `verify_lint`, `ensure_pr`, `post_*`) become step handlers rather than inline calls — minimal logic change, maximal structural change. The `_PROMPTS` lookup and `PR_TASK_TYPES` frozenset are deleted; their semantics move into workflow fields (`prompt`, `requires_repo`/`read_only`).
+`pipeline.run_task` becomes a thin caller: resolve the workflow, build config + system prompt from it, then `run_workflow(...)`. The existing helpers (`setup_repo`, `run_agent`, `ensure_pr`, `post_*`) become step handlers rather than inline calls — minimal logic change, maximal structural change. The `_PROMPTS` lookup and `PR_TASK_TYPES` frozenset are deleted; their semantics move into workflow fields (`prompt`, `requires_repo`/`read_only`).
 
 ### Step execution semantics
 
 The step runner runs inside the compute substrate, which is **not** a throwaway container: AgentCore provides persistent session storage — a per-session filesystem at `/mnt/workspace` that survives stop/resume cycles (14-day TTL, see [COMPUTE.md](/sample-autonomous-cloud-coding-agents/architecture/compute)) — and the Claude Agent SDK supports resuming a prior session by its session UUID (the runner already captures that UUID from the first `ResultMessage`). So the durability model the runner should target is **resume from where the workflow stopped**, not replay from the beginning. The runner is designed resume-aware from the start so the structured "steps" become the natural checkpoint boundaries:
 
-- **Step completion is checkpointed; resume skips completed steps.** The runner records each step's outcome to a small `workflow_state.json` on the persistent mount (`/mnt/workspace`) as it goes. On resume (orchestrator re-invokes the same session, or — when shipped — a replacement worker rehydrates from the [S3-backed SDK session store](#relationship-to-portable-resume)), the runner reads that checkpoint, **skips already-completed deterministic steps** (`clone_repo` need not re-clone a populated `/workspace`; a completed `verify_lint` is not re-run), and **resumes the agent loop** via the persisted SDK session UUID rather than restarting it from turn 0. This is the same property the orchestrator already relies on for session start being idempotent (pre-generated, reused session id).
+- **Step completion is checkpointed.** When a checkpoint is supplied, the runner records each step’s outcome in `workflow_state.json`. A resumed run does not skip steps based on this record.
 - **Side-effecting steps remain idempotent.** Independent of resume, `clone_repo`, `ensure_pr`, `post_review`, and `deliver_artifact` must tolerate a partial prior run (a resume can re-enter the step that was in flight when the worker died). Each documents its idempotency key — PR branch, review id, artifact S3 key = `task_id` — so re-entry reconciles rather than duplicates (today's `ensure_pr` already does this: it checks `gh pr view` before creating).
-- **`on_failure: continue` is forbidden after side effects** (validation rule 10). A failed `ensure_pr` (commits pushed, PR-create failed) must not reach a *succeeded* terminal — committed work with no PR and no compensation. `continue` is permitted only for non-side-effecting, advisory steps (e.g. an informational `verify_lint`). `skip_remaining` ends the workflow cleanly and runs terminal-outcome resolution against whatever completed; `fail` (default) is terminal `FAILED`.
+- **`on_failure: continue` is forbidden after side effects** (validation rule 10). A failed `ensure_pr` (commits pushed, PR-create failed) must not reach a *succeeded* terminal — committed work with no PR and no compensation. `continue` is permitted only for non-side-effecting, advisory steps. `skip_remaining` ends the workflow cleanly and runs terminal-outcome resolution against whatever completed; `fail` (default) is terminal `FAILED`.
 - **Granularity boundary.** Resume is *workflow-step granular on the agent side*, not a new orchestrator-side durable checkpoint per step — the orchestrator still treats the whole session as one `await-agent-completion` step, so platform invariants stay agent-external ([ADR-014](/sample-autonomous-cloud-coding-agents/decisions/adr-014-workflow-driven-tasks)). What changes versus today is that the agent-side runner makes its *own* progress recoverable across a stop/resume, which today's monolithic `run_task` does not.
 
 #### Relationship to portable resume
@@ -254,7 +250,7 @@ This depends on two capabilities, one shipped-in-preview and one planned — the
 
 | Capability | Status | What the runner uses it for |
 |---|---|---|
-| Persistent session storage (`/mnt/workspace`, survives stop/resume) | Shipped (preview) — COMPUTE.md | Holds `workflow_state.json` checkpoint + the populated workspace so a resumed session skips completed work. |
+| Persistent session storage (`/mnt/workspace`, survives stop/resume) | Shipped (preview) — COMPUTE.md | Holds the `workflow_state.json` checkpoint and populated workspace across stops and resumes. |
 | Claude Agent SDK session resume (by session UUID) | SDK feature; UUID already captured by the runner | Resume the agent loop mid-task instead of from turn 0. |
 | S3-backed SDK session store (`task_id` ↔ session UUID, portable transcript) | **Planned** — [GitHub issues](https://github.com/aws-samples/sample-autonomous-cloud-coding-agents/issues) | Resume on a *different* worker (e.g. after node loss), not just the same session. The workflow checkpoint should live alongside the session transcript so the two resume together. |
 
@@ -424,7 +420,7 @@ Enforced at author time (CDK synth / CI lint over `agent/workflows/**`) and at r
 
 1. `id` matches `^[a-z][a-z0-9-]*/[a-z][a-z0-9-]*-v\d+$`; `version` is valid semver; the two are consistent (`-vN` ↔ major `N`).
 2. Exactly one `run_agent` step (current single-agentic-step invariant).
-3. `requires_repo:false` ⇒ no `clone_repo`, `ensure_pr`, `post_review`, or `verify_lint` steps; `hydration.sources` excludes `issue`/`pull_request`.
+3. `requires_repo:false` ⇒ no `clone_repo`, `ensure_pr`, or `post_review` steps; `hydration.sources` excludes `issue`/`pull_request`.
 4. `read_only:true` ⇒ `agent_config.allowed_tools` excludes `Write`/`Edit`; no `ensure_pr` with `strategy: create|push_resolve` (a step that names no strategy counts as `create`, which is what it runs as).
 5. **Policy floor:** `read_only:false` ⇒ `agent_config.cedar_policy_modules` includes `builtin/soft_deny` (and always-on `builtin/hard_deny`). Dropping the soft-deny floor requires an admin-approved exception, not a field edit (see [Replacing the Cedar principal](#replacing-the-cedar-principal)).
 6. **Tier ceiling:** the declared reach of `agent_config` (tools, `mcp_servers`, `plugins`, `skills`) may not exceed its `tier` (`standard` < `elevated`; `read-only` excludes mutating tools).
@@ -471,7 +467,7 @@ Where a migration deliberately changes behavior, the gate's expected output is u
 
 ## Success inference, terminal outcomes, and convergence
 
-Top-level `terminal_outcomes` declares what a workflow is *expected to produce*. `convergence` separately declares which sensor and external signals define completion for conformance tooling. Neither replaces the agent's deliberately-defensive success model in v1. Today `_resolve_overall_task_status` (`pipeline.py`) keys success off the agent SDK result status and any declared lint gate, and explicitly refuses to infer success from a PR alone when the SDK never emitted a `ResultMessage` (so a crashed agent that happens to have left a branch is not reported `COMPLETED`). That refusal stays. `terminal_outcomes` layers on top as the *artifact* check, not a replacement:
+Top-level `terminal_outcomes` declares what a workflow is *expected to produce*. `convergence` separately declares which external signals define completion for conformance tooling. Neither replaces the agent's deliberately-defensive success model in v1. Today `_resolve_overall_task_status` (`pipeline.py`) keys success off the agent SDK result status and explicitly refuses to infer success from a PR alone when the SDK never emitted a `ResultMessage` (so a crashed agent that happens to have left a branch is not reported `COMPLETED`). That refusal stays. `terminal_outcomes` layers on top as the *artifact* check, not a replacement:
 
 - **`pr_url` / `review_posted`** — agent status is authoritative; the terminal outcome is the artifact the orchestrator's existing finalization decision matrix (ORCHESTRATOR.md) already inspects (PR exists? commits?). No change to that matrix.
 - **`artifact` (repo-less)** — there is no PR/branch to fall back on, so success = agent status `success`/`end_turn` **and** the `deliver_artifact` step recorded a delivered artifact (S3 key present). If the agent reports success but no artifact was delivered, the task is `FAILED` (nothing produced) — the repo-less analog of "success, no commits, no PR ⇒ FAILED."

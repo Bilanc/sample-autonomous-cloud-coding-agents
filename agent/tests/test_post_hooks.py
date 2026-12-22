@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 import post_hooks
-from models import RepoSetup
+from models import AgentResult, RepoSetup
 from tests.conftest import FakeRunCmd, make_task_config
 
 # post_hooks.py keys scripted results off the exact label (FakeRunCmd's default
@@ -231,7 +231,7 @@ class TestPushResolveFailureSurface:
         monkeypatch.setattr(post_hooks.subprocess, "run", sub)
         monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
 
-        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="push_resolve")
+        url = post_hooks.ensure_pr(_config(), _setup(), strategy="push_resolve")
         assert url == "https://github.com/o/r/pull/9"
         # The un-pushed-commits note was posted as a PR comment.
         assert "note-unpushed-commits" in run_cmd.labels()
@@ -253,7 +253,7 @@ class TestPushResolveFailureSurface:
             post_hooks, "log", lambda lvl, msg: warns.append(msg) if lvl == "WARN" else None
         )
 
-        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="push_resolve")
+        url = post_hooks.ensure_pr(_config(), _setup(), strategy="push_resolve")
 
         # The URL is still returned (PR exists), but the failure to notify
         # the reviewer is surfaced as a WARN naming the consequence.
@@ -267,7 +267,7 @@ class TestPushResolveFailureSurface:
         monkeypatch.setattr(post_hooks.subprocess, "run", sub)
         monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
 
-        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="push_resolve")
+        url = post_hooks.ensure_pr(_config(), _setup(), strategy="push_resolve")
         assert url == "https://github.com/o/r/pull/9"
         assert "note-unpushed-commits" not in run_cmd.labels()
 
@@ -284,7 +284,7 @@ class TestPushResolveFailureSurface:
         monkeypatch.setattr(post_hooks.subprocess, "run", sub)
         monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
 
-        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="resolve")
+        url = post_hooks.ensure_pr(_config(), _setup(), strategy="resolve")
         assert url == "https://github.com/o/r/pull/3"
         assert calls["pushed"] is False
 
@@ -302,7 +302,7 @@ class TestPushResolveFailureSurface:
         )
         monkeypatch.setattr(post_hooks, "run_cmd", _RunCmdRecorder())
 
-        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="push_resolve")
+        url = post_hooks.ensure_pr(_config(), _setup(), strategy="push_resolve")
 
         assert url is None
 
@@ -320,7 +320,6 @@ class TestEnsurePrCreate:
         url = post_hooks.ensure_pr(
             _config(),
             _setup(default_branch="main"),
-            lint_passed=True,
             strategy="create",
         )
         assert url == "https://github.com/o/r/pull/1"
@@ -344,7 +343,7 @@ class TestEnsurePrCreate:
         )
         monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
 
-        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="create")
+        url = post_hooks.ensure_pr(_config(), _setup(), strategy="create")
 
         assert url == "https://github.com/o/r/pull/42"
 
@@ -362,7 +361,7 @@ class TestEnsurePrCreate:
         monkeypatch.setattr(post_hooks.subprocess, "run", sub)
         monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
 
-        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="create")
+        url = post_hooks.ensure_pr(_config(), _setup(), strategy="create")
         assert url is None
         assert "create-pr" not in run_cmd.labels()
 
@@ -383,15 +382,15 @@ class TestEnsurePrCreate:
         monkeypatch.setattr(post_hooks.subprocess, "run", sub)
         monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
 
-        # When ABCA creates the PR without a recorded agent cost
+        # When ABCA creates the PR with a recorded agent cost
         url = post_hooks.ensure_pr(
-            _config(issue_number="55", repo_url="acme/webapp", build_command="npm run build"),
+            _config(issue_number="55", repo_url="acme/webapp"),
             _setup(default_branch="develop"),
-            lint_passed=False,
+            agent_result=AgentResult(cost_usd=0.25),
             strategy="create",
         )
 
-        # Then the PR links the issue and reports only the lint check
+        # Then the PR links the issue and shows the cost without claiming verification
         assert url == "https://github.com/o/r/pull/42"
         create_cmd = run_cmd.cmd_for("create-pr")
         assert create_cmd is not None
@@ -400,10 +399,9 @@ class TestEnsurePrCreate:
         assert create_cmd[create_cmd.index("--title") + 1] == "feat: do the thing"
         body = create_cmd[create_cmd.index("--body") + 1]
         assert "Resolves #55" in body
-        assert (
-            body.split("## Verification\n\n")[1].strip()
-            == "- `mise run lint` (post-agent): **FAIL**"
-        )
+        assert "- Agent cost: **$0.2500**" in body
+        assert "## Verification" not in body
+        assert "(post-agent)" not in body
 
     def test_returns_none_when_pr_creation_fails(self, monkeypatch):
         # No existing PR; commits present; gh pr create exits non-zero.
@@ -420,7 +418,7 @@ class TestEnsurePrCreate:
         monkeypatch.setattr(post_hooks.subprocess, "run", sub)
         monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
 
-        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="create")
+        url = post_hooks.ensure_pr(_config(), _setup(), strategy="create")
         assert url is None
         assert run_cmd.cmd_for("create-pr") is not None
 
@@ -469,7 +467,6 @@ class TestExistingPrGetsLaterCommits:
         return post_hooks.ensure_pr(
             _config(),
             _setup(repo_dir=str(pushed.repo), branch=self.BRANCH),
-            lint_passed=True,
             strategy="create",
         )
 
@@ -931,7 +928,6 @@ class TestReconcilePrBase:
         url = post_hooks.ensure_pr(
             _config(),
             _setup(default_branch=pred),
-            lint_passed=True,
             strategy="create",
         )
         assert url == "https://github.com/o/r/pull/7"
@@ -950,7 +946,6 @@ class TestReconcilePrBase:
         url = post_hooks.ensure_pr(
             _config(),
             _setup(default_branch="develop"),
-            lint_passed=True,
             strategy="create",
         )
         assert url == "https://github.com/o/r/pull/7"
@@ -971,7 +966,6 @@ class TestReconcilePrBase:
         url = post_hooks.ensure_pr(
             _config(),
             _setup(default_branch=pred),
-            lint_passed=True,
             strategy="create",
         )
         assert url == "https://github.com/o/r/pull/7"
@@ -1000,7 +994,6 @@ class TestReconcilePrBase:
         url = post_hooks.ensure_pr(
             _config(),
             _setup(default_branch=pred),
-            lint_passed=True,
             strategy="create",
         )
         assert url == "https://github.com/o/r/pull/8"
@@ -1008,105 +1001,3 @@ class TestReconcilePrBase:
         create_cmd = run_cmd.cmd_for("create-pr")
         assert create_cmd[create_cmd.index("--base") + 1] == pred
         assert "reconcile-pr-base" not in run_cmd.labels()
-
-
-class TestIsVerifyCommandInert:
-    """A command that ran and failed is not one that could not run, whatever
-    words its log happens to contain. (The older tests of this function are in
-    ``test_verify_commands.py``.)"""
-
-    def test_mise_and_not_found_on_different_lines_is_a_failed_build(self):
-        # mise names itself on one line; a failed test is titled "... not found"
-        # on another. Nothing here says the command could not run.
-        log = "mise ERROR task failed\n  ● returns 404 when the task is not found"
-        assert post_hooks.is_verify_command_inert(1, log) is False
-
-    def test_command_not_found_inside_a_failed_run_is_a_failed_build(self):
-        # A step of the build could not find a tool and the build went on to
-        # fail its tests: it ran. A command the shell cannot find exits 127.
-        log = "FAIL a.test.ts\nbash: line 3: foo: command not found\n1 test failed"
-        assert post_hooks.is_verify_command_inert(1, log) is False
-
-    def test_a_mise_warning_above_a_failed_run_is_a_failed_build(self):
-        # mise warns about a tool it does not know and runs the task all the
-        # same (this is its line, with both words on it); the tests then fail.
-        log = (
-            "mise WARN  Failed to resolve tool version list for foo: "
-            "[/repo/mise.toml] foo@1: foo not found in mise tool registry\n"
-            "[build] $ jest\nFAIL a.test.ts\n[build] ERROR task failed"
-        )
-        assert post_hooks.is_verify_command_inert(1, log) is False
-
-    def test_a_task_that_mise_cannot_find_is_inert(self):
-        # What mise prints, with exit 1, when a task depends on one that does
-        # not exist: its own error line.
-        assert post_hooks.is_verify_command_inert(1, "mise ERROR task not found: compile") is True
-
-    def test_a_task_missing_from_a_repository_that_has_other_tasks_is_inert(self):
-        log = (
-            "mise ERROR no task build found\n"
-            "\n"
-            "Available tasks:\n"
-            "  Name  Description\n"
-            "  test  \n"
-            "mise ERROR Version: 2026.11.6 linux-arm64 (2026-11-10)\n"
-            "mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information"
-        )
-        assert post_hooks.is_verify_command_inert(1, log) is True
-
-    def test_a_missing_task_named_like_a_mise_command_is_inert(self):
-        # In a repository without any mise task (#749). For `build`, mise says "no tasks defined".
-        log = (
-            "mise ERROR unknown command: lint\n"
-            "\n"
-            "Did you mean:\n"
-            "  mise install-into\n"
-            "  mise plugin-list\n"
-            "mise ERROR Version: 2026.8.4 macos-arm64"
-        )
-        assert post_hooks.is_verify_command_inert(1, log) is True
-
-    def test_the_words_of_a_missing_task_in_the_output_of_a_task_are_a_failed_build(self):
-        for said in ('ERROR: unknown command "biuld"', "no task lint found"):
-            log = f"[build] $ ./build.sh\n{said}\n[build] ERROR task failed"
-            assert post_hooks.is_verify_command_inert(1, log) is False, said
-
-    def test_a_task_file_that_mise_made_executable_and_ran_is_a_failed_build(self):
-        # mise 2026.11.6 warns in the words of its error, sets the executable bit (the image
-        # runs it with MISE_YES=1) and runs the task.
-        log = (
-            "mise WARN  no task build found, but a non-executable file exists at "
-            "/repo/mise-tasks/build\n"
-            "mise marked as executable\n"
-            "[build] $ /repo/mise-tasks/build\n"
-            "[build] ERROR task failed"
-        )
-        assert post_hooks.is_verify_command_inert(3, log) is False
-
-
-class TestVerifyCommandThatCannotStart:
-    def test_missing_program_is_an_inert_gate_not_a_crash(self, tmp_path):
-        # Given a missing program without a shell wrapper
-        command = "abca-no-such-program lint"
-
-        # When the lint check tries to start the program directly
-        outcome = post_hooks.verify_lint(str(tmp_path), command)
-
-        # Then the check reports that lint could not run
-        assert outcome.passed is False
-        assert outcome.inert is True
-
-    def test_exec_that_fails_for_lack_of_memory_is_an_infrastructure_fault(self, monkeypatch):
-        # Given a host without enough memory to start the command
-        def out_of_memory(argv, **kw):
-            raise OSError(12, "Cannot allocate memory")  # ENOMEM
-
-        monkeypatch.setattr(post_hooks, "run_cmd", out_of_memory)
-
-        # When the lint check tries to run
-        outcome = post_hooks.verify_lint("/repo", "npm run lint")
-
-        # Then the failure is attributed to the host
-        assert outcome.passed is False
-        assert outcome.infra_failed is True
-        assert outcome.inert is False

@@ -275,16 +275,7 @@ def _surface_failure_lines(stdout: str) -> list[str]:
 
 # A process killed by a signal surfaces on ``Popen.returncode`` as the NEGATIVE
 # signal number (SIGKILL -> -9), whereas a shell reports the same death as
-# ``128 + signal`` (-> 137). Downstream classification keys on the shell
-# convention, so normalize here — the one place the distinction is still visible
-# — rather than teaching every consumer both encodings.
-#
-# This matters for diagnosis, not tidiness: the container/cgroup OOM-killer writes
-# its "Killed process" line to the KERNEL log, not the build's stderr, so an OOM'd
-# build often has NO stderr signature and the exit status is the only evidence.
-# Left raw, a directly-exec'd ``mise run build`` OOM-killed at -9 misses the 137
-# check and is reported as a GENUINE build failure — telling the user their code is
-# broken when the box merely ran out of memory.
+# ``128 + signal`` (-> 137). Normalize both paths so callers see the same exit code.
 _SIGNAL_EXIT_BASE = 128
 
 

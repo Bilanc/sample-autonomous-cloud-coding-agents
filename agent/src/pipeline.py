@@ -41,7 +41,6 @@ from post_hooks import (
     ensure_committed,
     ensure_pr,
     reconcile_agent_branch,
-    verify_lint,
 )
 from progress_writer import _ProgressWriter
 from prompt_builder import build_system_prompt, discover_project_config
@@ -56,8 +55,6 @@ from telemetry import (
 
 if TYPE_CHECKING:
     from collections.abc import Generator
-
-    from workflow import Workflow
 
 _SDK_NO_RESULT_MESSAGE = (
     "Agent SDK stream ended without a ResultMessage (agent_status=unknown). "
@@ -280,7 +277,7 @@ def _deliver_plan_artifact(
 
     Such a workflow is one whose primary terminal outcome is an ARTIFACT — a
     document — rather than a PR. It clones the repo for context but produces no code
-    change, so the lint/PR post-hooks do not apply. This uploads the agent's final
+    change, so the PR post-hooks do not apply. This uploads the agent's final
     result text via the SAME ``deliver_artifact`` uploader web-research uses
     (``artifacts/{task_id}/``), returning the ``s3://`` URI. Raises on delivery
     failure — delivery is the terminal side effect, so a failure must surface as a
@@ -418,7 +415,7 @@ def _run_repoless_task(
 ) -> dict:
     """Run a repo-less workflow (#248 Phase 3) and return the result dict.
 
-    No clone / lint / PR: the workflow runner drives the full repo-less step
+    No clone or PR: the workflow runner drives the full repo-less step
     list (``hydrate_context`` → ``run_agent`` → ``deliver_artifact``) inside the
     container, then a terminal ``TaskResult`` is assembled and persisted. The
     deliver_artifact step uploads the agent's result text to ``artifacts/{task_id}/``
@@ -578,25 +575,6 @@ def _run_repoless_task(
     return result_dict
 
 
-def _lint_gate_passes(
-    workflow: Workflow | None, *, read_only: bool, lint_passed: bool, lint_before: bool
-) -> bool:
-    """Only a workflow with a required lint step can fail the task on lint."""
-    from workflow import gate_status
-
-    if workflow is None:
-        return True
-    step = next((s for s in workflow.steps if s.kind == "verify_lint"), None)
-    if step is None or step.on_failure != "fail":
-        return True
-    return (
-        gate_status(
-            passed=lint_passed, gate=step.gate, read_only=read_only, was_passing_before=lint_before
-        )
-        == "succeeded"
-    )
-
-
 def _starts_with_needs_input_marker(result_text: str | None) -> bool:
     """True when the agent's final message opens with the clarify-and-hold marker.
 
@@ -621,12 +599,11 @@ def _resolve_overall_task_status(
     agent_result: AgentResult,
     *,
     pr_url: str | None,
-    lint_ok: bool = True,
 ) -> tuple[str, str | None]:
-    """Combine the agent outcome and any required lint check."""
+    """Translate the agent outcome into a task status and error message."""
     agent_status = agent_result.status
     err = agent_result.error
-    if agent_status in ("success", "end_turn") and lint_ok:
+    if agent_status in ("success", "end_turn"):
         return "success", err
 
     # #251 carry-path: a hook may have detected an environmental blocker mid-run
@@ -653,11 +630,7 @@ def _resolve_overall_task_status(
         merged = f"{err}; {_SDK_NO_RESULT_MESSAGE}" if err else _SDK_NO_RESULT_MESSAGE
         return "error", merged
 
-    if err or blocker:
-        return "error", err or blocker
-    if agent_status in ("success", "end_turn"):
-        return "error", "Lint verification failed"
-    return "error", f"Task did not succeed (agent_status={agent_status!r})"
+    return "error", err or blocker or f"Task did not succeed (agent_status={agent_status!r})"
 
 
 def _branch_has_new_commits(repo_dir: str, default_branch: str, branch: str) -> bool:
@@ -1118,7 +1091,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                     prompt = assemble_prompt(config)
 
             # Repo-less path (#248 Phase 3): a knowledge workflow has no repo to
-            # clone, lint, or PR. Drive its steps (hydrate_context → run_agent →
+            # clone or open a PR for. Drive its steps (hydrate_context → run_agent →
             # deliver_artifact) through the workflow runner and assemble the
             # terminal result, skipping the repo-coupled segment below entirely.
             #
@@ -1129,7 +1102,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
             # the agent skip the clone while the prompt promised a repo — the two
             # halves disagreed (PR review #296 finding #3). So take the repo-less
             # path only when no repo was actually supplied; when a repo IS present
-            # it is hydrated as context exactly like a coding task (clone → lint →
+            # it is hydrated as context exactly like a coding task (clone →
             # PR), honoring the repo-bound prompt the orchestrator built.
             if not config.requires_repo and not config.repo_url:
                 return _run_repoless_task(
@@ -1330,21 +1303,9 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                 )
                 return cancelled
 
-            # Resolve the post-hook gating inputs: read_only, the ensure_pr
-            # strategy (create / push_resolve / resolve), and the verify steps'
-            # declared gates (#301) the workflow declares.
-            #
-            # ``read_only`` comes from ``config`` — build_config already computed
-            # it (with its own fail-soft fallback) and it drove Cedar during the
-            # run, so reusing it keeps the post-hook on the SAME verdict rather
-            # than re-deriving a possibly-divergent one. The workflow file is
-            # reloaded for the ensure_pr STRATEGY and the verify-step GATES, and
-            # that reload is wrapped in the same WorkflowValidationError fallback
-            # build_config uses (config.py): this code path runs AFTER run_agent
-            # has already mutated / committed the tree, so a load failure here
-            # must NOT strand the work as FAILED with no PR — it falls back to
-            # the default "create" strategy without verification gates and
-            # still opens the PR (PR review #296 finding #5).
+            # Keep the same read-only decision Cedar used during the run. Reload
+            # the workflow for the PR strategy, falling back to create so a load
+            # failure after the agent committed changes does not strand its work.
             from workflow import WorkflowValidationError, load_workflow
 
             workflow_read_only = config.read_only
@@ -1365,7 +1326,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
 
             # A REPO-FUL workflow whose primary terminal outcome is an ARTIFACT
             # clones the repo for context but produces a document, not a PR. Skip
-            # the lint/PR post-hooks and deliver the agent's result text as the
+            # the PR post-hooks and deliver the agent's result text as the
             # artifact.
             #
             # No workflow currently shipped takes this branch — the repo-ful
@@ -1389,7 +1350,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
             # Clarify-before-spend (UX #4): a writeable, PR-producing task
             # (new_task) whose agent judged the request too ambiguous to
             # implement emits NEEDS_INPUT_MARKER on the first line of its final
-            # message. Treat that as a HOLD: no lint, no commit, no PR — the
+            # message. Treat that as a HOLD: no commit, no PR — the
             # deliverable is the clarifying question, surfaced by the platform as
             # "needs input" rather than a finished task, so we don't charge for a
             # guess. Scoped OFF for artifact workflows (they emit a document, not a
@@ -1412,15 +1373,13 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
             # Post-hooks (agent_result is guaranteed set by the try/except above)
             with task_span("task.post_hooks") as post_span:
                 if needs_input:
-                    # Hold-and-ask: skip lint/PR entirely. The agent asked a
+                    # Hold-and-ask: skip PR handling entirely. The agent asked a
                     # question and made no changes; there is nothing to verify or ship.
-                    lint_passed = True
                     safety_committed = False
                     pr_url = None
                     log("POST", "Clarify-before-spend: agent asked for input — holding (no PR)")
                 elif artifact_workflow:
-                    # Plan-only task: no lint/PR gate — the plan IS the deliverable.
-                    lint_passed = True
+                    # Plan-only task: no PR gate — the plan IS the deliverable.
                     safety_committed = False
                     pr_url = None
                     artifact_uri = _deliver_plan_artifact(
@@ -1433,7 +1392,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                     # `git checkout -b <own-branch>` and commits/opens its PR
                     # there — observed in practice),
                     # re-point the platform branch at the agent's HEAD so the
-                    # safety-net commit, lint, PR, and push below all run on
+                    # safety-net commit, PR, and push below all run on
                     # the branch the platform tracks. No-op on the healthy case
                     # (agent stayed on the platform branch). Skip for read-only
                     # (no commit/PR to deliver). The delivery gate stays as the
@@ -1446,11 +1405,6 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                     )
                     post_span.set_attribute("safety_net.committed", safety_committed)
 
-                    # Repeating a missing default lint command would report a spurious failure.
-                    lint_passed = (
-                        setup.lint_gate_inert
-                        or verify_lint(setup.repo_dir, config.lint_command).passed
-                    )
                     if _workflow:
                         pr_step = next((s for s in _workflow.steps if s.kind == "ensure_pr"), None)
                         if pr_step is not None:
@@ -1460,26 +1414,15 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                     pr_url = ensure_pr(
                         config,
                         setup,
-                        lint_passed,
                         agent_result=agent_result,
                         strategy=ensure_pr_strategy,
                     )
-                    post_span.set_attribute("lint.passed", lint_passed)
                     post_span.set_attribute("pr.url", pr_url or "")
             if pr_url:
                 progress.write_agent_milestone("pr_created", pr_url)
                 transition_pr_opened(config.channel_source, config.channel_metadata)
 
-            overall_status, result_error = _resolve_overall_task_status(
-                agent_result,
-                pr_url=pr_url,
-                lint_ok=_lint_gate_passes(
-                    _workflow,
-                    read_only=workflow_read_only,
-                    lint_passed=lint_passed,
-                    lint_before=setup.lint_before,
-                ),
-            )
+            overall_status, result_error = _resolve_overall_task_status(agent_result, pr_url=pr_url)
             # Delivery gate: a create-strategy new-work task that
             # reported success but opened no PR AND landed no commit shipped
             # nothing — fail it loudly (retryable) instead of a false COMPLETED
@@ -1592,7 +1535,6 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                 status=overall_status,
                 **_agent_result_fields(agent_result),
                 pr_url=pr_url,
-                lint_passed=lint_passed,
                 duration_s=round(duration, 1),
                 task_id=config.task_id,
                 disk_before=format_bytes(disk_before),
@@ -1622,7 +1564,6 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                 root_span.set_attribute("agent.cost_usd", float(result.cost_usd))
             if result.turns:
                 root_span.set_attribute("agent.turns", int(result.turns))
-            root_span.set_attribute("lint.passed", bool(result.lint_passed))
             root_span.set_attribute("pr.url", result.pr_url or "")
             root_span.set_attribute("task.duration_s", result.duration_s)
             usage = agent_result.usage

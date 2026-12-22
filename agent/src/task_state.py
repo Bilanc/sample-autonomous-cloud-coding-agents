@@ -230,8 +230,6 @@ def write_terminal(task_id: str, status: str, result: dict | None = None) -> Non
             return
         now = _now_iso()
         expr_names = {"#s": "status"}
-        # Mixed value types: most are strings, but lint_passed is
-        # persisted as a native boolean.
         expr_values: dict[str, object] = {
             ":s": status,
             ":t": now,
@@ -284,9 +282,6 @@ def write_terminal(task_id: str, status: str, result: dict | None = None) -> Non
             if result.get("memory_written") is not None:
                 update_parts.append("memory_written = :mw")
                 expr_values[":mw"] = result["memory_written"]
-            if result.get("lint_passed") is not None:
-                update_parts.append("lint_passed = :lp")
-                expr_values[":lp"] = bool(result["lint_passed"])
             # Whether a PR-iteration advanced the branch HEAD (a real commit
             # landed) vs. ran with no change (a question-only comment).
             # The Linear/Slack settle reply reads this to avoid a false

@@ -36,7 +36,6 @@ from post_hooks import (  # noqa: F401
     ensure_committed,
     ensure_pr,
     ensure_pushed,
-    verify_lint,
 )
 from prompt_builder import build_system_prompt as _build_system_prompt  # noqa: F401
 from prompt_builder import discover_project_config as _discover_project_config  # noqa: F401

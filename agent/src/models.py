@@ -168,7 +168,7 @@ class TaskConfig(BaseModel):
     dry_run: bool = False
     max_budget_usd: float | None = None
     system_prompt_overrides: str = ""
-    # The agent uses the build command as guidance.
+    # Repository commands are provided to the agent for verification.
     build_command: str = ""
     lint_command: str = ""
     # The pinned workflow this task runs ({"id", "version"}), resolved at the
@@ -195,7 +195,7 @@ class TaskConfig(BaseModel):
     # non-empty list (every shipped workflow does).
     allowed_tools: list[str] = Field(default_factory=list)
     # Whether the resolved workflow requires a repo. False for repo-less
-    # knowledge workflows: the pipeline skips clone/lint/PR and drives the agent
+    # knowledge workflows: the pipeline skips clone/PR and drives the agent
     # + deliver_artifact steps through the workflow runner. Defaults True so
     # coding tasks (and any caller that omits it) keep the repo-bound path.
     requires_repo: bool = True
@@ -291,7 +291,7 @@ class TaskConfig(BaseModel):
 
         ``requires_repo`` defaults True, so a config that requires a repo but
         carries an empty ``repo_url`` is an illegal state the repo-bound pipeline
-        (clone/lint/PR) cannot run. The create-task boundary and ``build_config``
+        (clone/PR) cannot run. The create-task boundary and ``build_config``
         already enforce this upstream; this validator makes the invariant
         self-enforcing on the type so a directly-constructed ``TaskConfig`` (tests,
         future call sites) cannot represent it silently. Mirrors
@@ -313,10 +313,7 @@ class RepoSetup(BaseModel):
     repo_dir: str
     branch: str
     notes: list[str] = []
-    lint_before: bool = True
     default_branch: str = "main"
-    # Skip the post-run lint check when the default command was unavailable at setup.
-    lint_gate_inert: bool = False
     # The branch HEAD sha captured right after checkout, BEFORE the agent runs.
     # On a PR-iteration the post-hooks compare the final HEAD to this to decide
     # whether the iteration actually committed anything — a question-only comment
@@ -355,7 +352,7 @@ class AgentResult(BaseModel):
     # Clarify-before-spend: the question text captured when the agent
     # called the ``request_clarification`` tool instead of doing the work. A
     # non-empty value is the deterministic hold-and-ask signal — the pipeline
-    # skips lint/PR and surfaces this question to the requester (no charge for a
+    # skips PR handling and surfaces this question to the requester (no charge for a
     # guess). Empty when the agent proceeded normally. Preferred over the older
     # NEEDS_INPUT_MARKER text sentinel (a tool call can't be mis-reproduced).
     clarification_question: str = ""
@@ -365,8 +362,6 @@ class TaskResult(BaseModel):
     status: str
     agent_status: str = "unknown"
     pr_url: str | None = None
-    # Keep missing lint results absent from the task record.
-    lint_passed: bool | None = None
     cost_usd: float | None = None
     # `turns_completed` counts model answers. `turns_attempted` uses the CLI's
     # num_turns, which can count several tool results for one answer.

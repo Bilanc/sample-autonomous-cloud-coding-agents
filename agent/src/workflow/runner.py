@@ -8,12 +8,12 @@ is unchanged). See WORKFLOWS.md §"The agent-side step runner".
 
 The runner is the structural replacement for the hardcoded ``task_type``
 branches that were scattered through ``pipeline.py``: each existing helper
-(``setup_repo``, ``run_agent``, ``verify_lint``, ``ensure_pr``, …) becomes a
+(``setup_repo``, ``run_agent``, ``ensure_pr``, …) becomes a
 *step handler* keyed by ``StepKind`` in ``STEP_HANDLERS``. ``run_workflow``
 executes the steps in order, honours each step's ``on_failure`` policy, emits a
 progress milestone at both boundaries of a step (``step:<name>:start``, then
-``step:<name>:succeeded``, ``:failed`` or ``:skipped``), and
-checkpoints completed steps so a resumed session skips work already done
+``step:<name>:succeeded`` or ``:failed``), and records each outcome when a
+checkpoint is supplied
 (WORKFLOWS.md §"Step execution semantics").
 
 This module is intentionally decoupled from ``pipeline.py``: the orchestration
@@ -44,12 +44,12 @@ if TYPE_CHECKING:
 
 # --- result types ------------------------------------------------------------
 
-StepStatus = Literal["succeeded", "failed", "skipped"]
+StepStatus = Literal["succeeded", "failed"]
 
 
 @dataclass(frozen=True)
 class StepOutcome:
-    """The result of running (or skipping) one workflow step.
+    """The result of running one workflow step.
 
     ``data`` carries kind-specific products the runner threads forward and uses
     for terminal-outcome resolution — e.g. ``{"pr_url": ...}`` from ``ensure_pr``
@@ -65,10 +65,6 @@ class StepOutcome:
     @property
     def failed(self) -> bool:
         return self.status == "failed"
-
-    @property
-    def succeeded(self) -> bool:
-        return self.status == "succeeded"
 
     def to_checkpoint(self) -> dict[str, Any]:
         return {
@@ -170,41 +166,13 @@ class StepContext:
 
 # --- checkpoint / resume -----------------------------------------------------
 
-# Persistent session storage survives stop/resume (COMPUTE.md); the checkpoint
-# lives here so a resumed session skips work already done. Overridable for tests
-# and local runs where /mnt/workspace does not exist.
+# Workflow outcomes can be recorded on the persistent session mount (COMPUTE.md).
 _WORKFLOW_STATE_DIR = os.environ.get("WORKFLOW_STATE_DIR", "/mnt/workspace")
 _WORKFLOW_STATE_FILE = "workflow_state.json"
 
-# Steps a resumed run may skip wholesale. The bar is deliberately narrow: a step
-# is only skippable if its *entire* product is captured in the checkpoint
-# ``data`` and re-applied to the context by ``ctx.record`` (which merges ``data``
-# into ``ctx.artifacts``). Only ``verify_lint`` qualifies. Its entire output
-# is the ``lint_passed`` boolean that ``ensure_pr`` reads from ``ctx.artifacts``.
-#
-# ``clone_repo`` and ``hydrate_context`` are deliberately NOT here even though
-# they are deterministic: they populate in-memory products (``ctx.setup``,
-# ``ctx.user_prompt``) that later steps read directly and that cannot be
-# reconstructed from the JSON checkpoint. Skipping them would leave ``ctx.setup``
-# None (breaking ``ensure_pr``) and ``ctx.user_prompt`` empty (an unguided agent
-# loop). They re-run on resume instead, relying on handler-level idempotency
-# (``setup_repo`` tolerating an already-populated workspace — WORKFLOWS.md §"Step
-# execution semantics"). Side-effecting / agentic steps (``run_agent``,
-# ``ensure_pr``, ``post_review``, ``deliver_artifact``) also always re-run: they
-# carry their own idempotency keys (PR branch, review id, artifact S3 key) and
-# the agent loop resumes via its persisted SDK session UUID, not from turn 0.
-
 
 class WorkflowCheckpoint:
-    """Records completed step outcomes so a resumed run can skip them.
-
-    The default implementation persists to ``workflow_state.json`` on the
-    persistent session mount. ``load`` returns the map of already-completed step
-    keys → outcomes; ``save`` appends one. Resume is best-effort: a missing or
-    unreadable checkpoint just means "start from step 0" (the side-effecting
-    steps are independently idempotent, so re-running them reconciles rather
-    than duplicates — WORKFLOWS.md §"Step execution semantics").
-    """
+    """Record step outcomes in workflow_state.json on the session mount."""
 
     def __init__(self, task_id: str, state_dir: str | os.PathLike[str] | None = None) -> None:
         self._path = Path(state_dir or _WORKFLOW_STATE_DIR) / _WORKFLOW_STATE_FILE
@@ -214,7 +182,7 @@ class WorkflowCheckpoint:
         try:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            # nosemgrep: py-silent-success-masking -- no checkpoint: run_workflow skips no step
+            # nosemgrep: py-silent-success-masking -- missing checkpoint starts an empty record
             return {}
         # Guard against a stale checkpoint from a different task on a reused mount.
         if raw.get("task_id") != self._task_id:
@@ -232,8 +200,7 @@ class WorkflowCheckpoint:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             self._path.write_text(json.dumps(payload), encoding="utf-8")
         except OSError as e:
-            # Checkpoint loss only costs us resume granularity, never correctness
-            # (side effects are idempotent). Never let it fail the workflow.
+            # Recording step outcomes is best-effort and must not fail the workflow.
             log("WARN", f"workflow checkpoint write failed (non-fatal): {type(e).__name__}: {e}")
 
 
@@ -293,29 +260,18 @@ def run_workflow(
     repo-less path (``_run_repoless_task``) runs every step, in two calls: the
     delivery after its cancel check, everything else before it.
 
-    On resume, deterministic side-effect-free steps already recorded in the
-    checkpoint are skipped; everything else re-runs (idempotently).
+    On resume, steps run again. Cloning and hydration rebuild in-memory state
+    such as ``ctx.setup`` and ``ctx.user_prompt``. The agent resumes via its SDK
+    session UUID, and delivery steps use their own idempotency keys.
     """
     handlers = handlers if handlers is not None else STEP_HANDLERS
     checkpoint = checkpoint if checkpoint is not None else _NullCheckpoint()
-    completed = checkpoint.load()
 
     for step in workflow.steps:
         key = _step_key(step)
 
         if only_kinds is not None and step.kind not in only_kinds:
             continue
-
-        if step.kind == "verify_lint" and key in completed:
-            prior = completed[key]
-            if prior.succeeded:
-                log("WORKFLOW", f"step {key!r} already completed — skipping (resume)")
-                # Emit the boundary milestones even when skipping so a watcher
-                # ('bgagent watch') sees the step accounted for rather than a gap.
-                _milestone(ctx, f"step:{key}:start")
-                ctx.record(prior)
-                _milestone(ctx, f"step:{key}:skipped")
-                continue
 
         os.environ["WORKFLOW_ID"] = workflow.id
         os.environ["WORKFLOW_STEP"] = key
@@ -494,51 +450,6 @@ def _handle_run_agent(step: Step, ctx: StepContext) -> StepOutcome:
     )
 
 
-def gate_status(
-    *, passed: bool, gate: str | None, read_only: bool, was_passing_before: bool
-) -> StepStatus:
-    """Resolve a lint result for the step runner and the coding pipeline.
-
-    Read-only workflows and informational steps never fail on lint. A strict
-    gate fails on any lint error. The default regression-only gate fails only
-    when lint passed before the agent ran and failed afterwards.
-    """
-    if passed:
-        return "succeeded"
-    if gate == "informational" or read_only:
-        return "succeeded"
-    if gate == "strict":
-        return "failed"
-    # regression_only (explicit) and the unset default: gate only a regression.
-    return "failed" if was_passing_before else "succeeded"
-
-
-def _handle_verify_lint(step: Step, ctx: StepContext) -> StepOutcome:
-    """Run the repo's lint command (default ``mise run lint``; usually an advisory gate)."""
-    from post_hooks import verify_lint
-
-    repo_dir = ctx.setup.repo_dir if ctx.setup else ""
-    outcome = verify_lint(repo_dir, ctx.config.lint_command)
-    passed = outcome.passed
-    was_passing_before = ctx.setup.lint_before if ctx.setup else True
-    status = gate_status(
-        passed=passed,
-        gate=step.gate,
-        read_only=ctx.workflow.read_only,
-        was_passing_before=was_passing_before,
-    )
-    fail_reason = (
-        "post-agent lint timed out" if outcome.timed_out else "post-agent lint failed (regression)"
-    )
-    return StepOutcome(
-        kind=step.kind,
-        name=_step_key(step),
-        status=status,
-        error=None if status == "succeeded" else fail_reason,
-        data={"lint_passed": passed},
-    )
-
-
 def _handle_ensure_pr(step: Step, ctx: StepContext) -> StepOutcome:
     """Create / push+resolve / resolve a PR per the step's ``strategy``.
 
@@ -556,12 +467,10 @@ def _handle_ensure_pr(step: Step, ctx: StepContext) -> StepOutcome:
             status="failed",
             error="ensure_pr requires a cloned repo (no clone_repo step ran)",
         )
-    lint_passed = bool(ctx.artifacts.get("lint_passed", True))
     strategy = step.strategy or "create"
     pr_url = ensure_pr(
         ctx.config,
         ctx.setup,
-        lint_passed,
         agent_result=ctx.agent_result,
         strategy=strategy,
     )
@@ -619,7 +528,6 @@ STEP_HANDLERS: dict[str, StepHandler] = {
     "clone_repo": _handle_clone_repo,
     "hydrate_context": _handle_hydrate_context,
     "run_agent": _handle_run_agent,
-    "verify_lint": _handle_verify_lint,
     "ensure_pr": _handle_ensure_pr,
     "post_review": _handle_post_review,
     "deliver_artifact": _handle_deliver_artifact,

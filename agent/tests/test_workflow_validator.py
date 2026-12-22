@@ -297,10 +297,15 @@ class TestIndividualRules:
         assert "rule-12" in validate_workflow(w)
 
     def test_rule12_advisory_continue_allowed(self):
-        # A non-side-effecting step may use on_failure: continue.
+        # Given a workflow allowed to continue after a context failure
         w = _base()
-        w["steps"].insert(3, {"kind": "verify_lint", "on_failure": "continue"})
-        assert "rule-12" not in validate_workflow(w)
+        w["steps"][1]["on_failure"] = "continue"
+
+        # When the validator checks the workflow
+        violations = validate_workflow(w)
+
+        # Then the rule for side-effecting steps does not apply
+        assert "rule-12" not in violations
 
     def test_rule14_non_github_provider(self):
         w = _base()

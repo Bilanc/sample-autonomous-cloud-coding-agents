@@ -289,7 +289,6 @@ export function buildFixtures(now: Date = new Date(), { history = false }: Fixtu
       agent_heartbeat_at: ago(now, 2 * HOUR + 4 * MIN),
       duration_s: 1260,
       cost_usd: 2.31,
-      lint_passed: true,
       turns_completed: 27,
     }),
     task(now, {
@@ -303,7 +302,6 @@ export function buildFixtures(now: Date = new Date(), { history = false }: Fixtu
       agent_heartbeat_at: ago(now, 3 * HOUR + 30),
       duration_s: 3540,
       cost_usd: 5,
-      lint_passed: true,
       turns_completed: 58,
       error_message: 'Task exceeded max_budget_usd (5.00)',
       error_classification: {
@@ -359,7 +357,6 @@ export function buildFixtures(now: Date = new Date(), { history = false }: Fixtu
       updated_at: ago(now, 71 * HOUR),
       duration_s: 2400,
       cost_usd: 1.12,
-      lint_passed: true,
     }),
     // Two whose pull request has ended, one each way: the last line of their activity says how, on a later day.
     task(now, {
@@ -375,7 +372,6 @@ export function buildFixtures(now: Date = new Date(), { history = false }: Fixtu
       updated_at: ago(now, 9 * DAY),
       duration_s: 1140,
       cost_usd: 0.87,
-      lint_passed: true,
     }),
     task(now, {
       task_id: MOCK_IDS.prClosed,
@@ -389,7 +385,6 @@ export function buildFixtures(now: Date = new Date(), { history = false }: Fixtu
       updated_at: ago(now, 6 * DAY),
       duration_s: 1140,
       cost_usd: 1.43,
-      lint_passed: true,
     }),
   ];
 

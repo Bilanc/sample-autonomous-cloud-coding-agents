@@ -40,7 +40,7 @@ _HANDLER_KINDS = frozenset(STEP_HANDLERS)
 _SIDE_EFFECTING_KINDS = frozenset({"ensure_pr", "post_review", "deliver_artifact"})
 
 # Steps that only make sense when a repo is cloned (rule 3 / rule 7).
-_REPO_ONLY_KINDS = frozenset({"clone_repo", "ensure_pr", "post_review", "verify_lint"})
+_REPO_ONLY_KINDS = frozenset({"clone_repo", "ensure_pr", "post_review"})
 
 # Built-in (Phase 1-3) policy modules / MCP servers. Registry refs (registry://)
 # are accepted syntactically now and resolved against #246 in Phase 4 (rule 8).

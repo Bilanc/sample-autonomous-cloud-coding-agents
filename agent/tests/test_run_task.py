@@ -28,7 +28,6 @@ import runner
 from config import NEEDS_INPUT_MARKER
 from models import AgentResult, RepoSetup
 from pipeline import run_task
-from post_hooks import VerifyOutcome
 
 _CLONE = "/workspace/repo"
 _PR_URL = "https://github.com/o/r/pull/1"
@@ -94,7 +93,6 @@ def _run_task(
         patch("pipeline.task_state") as task_state,
         patch("pipeline.reconcile_agent_branch") as run.reconcile_agent_branch,
         patch("pipeline.ensure_committed", return_value=False) as run.ensure_committed,
-        patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)) as run.verify_lint,
         patch("pipeline.ensure_pr", return_value=_PR_URL) as run.ensure_pr,
         patch("pipeline._extract_agent_notes", return_value=agent_notes),
         patch(
@@ -148,7 +146,7 @@ class TestTaskFieldsReachWhatUsesThem:
 
         assert "Always run the linter." in run.system_prompt
 
-    def test_blueprint_build_command_is_available_to_the_agent_without_a_build_step(self):
+    def test_agent_receives_both_commands_and_platform_records_no_verdicts(self):
         # Given a repository with both commands configured
         build_command = "npm run build"
         lint_command = "npm run lint"
@@ -156,10 +154,11 @@ class TestTaskFieldsReachWhatUsesThem:
         # When the default coding workflow completes
         run = _run_task(build_command=build_command, lint_command=lint_command)
 
-        # Then the agent can choose to build and the platform records no build verdict
+        # Then the agent gets both commands without any platform verdict
         assert build_command in run.system_prompt
+        assert lint_command in run.system_prompt
         assert "build_passed" not in run.result
-        run.verify_lint.assert_called_once_with(_CLONE, lint_command)
+        assert "lint_passed" not in run.result
 
 
 class TestAttachmentsOfATaskWithARepository:
@@ -305,7 +304,6 @@ class TestHowAFinishedTaskIsRecorded:
         expected = {
             "status": "success",
             "pr_url": _PR_URL,
-            "lint_passed": True,
             "cost_usd": 0.01,
             "turns_attempted": 2,
         }

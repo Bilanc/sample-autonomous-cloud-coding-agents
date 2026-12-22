@@ -15,7 +15,6 @@ from types import SimpleNamespace
 
 import pytest
 
-import post_hooks
 import repo
 import shell
 from tests.conftest import FakeRunCmd, make_task_config
@@ -494,145 +493,24 @@ class TestStackedChildWithRealGit:
         assert setup.default_branch == "trunk"
 
 
-class TestBaselineSelection:
-    def test_read_only_skips_lint_baseline(self, monkeypatch):
-        # Given a read-only workflow
-        fake = _fake_run_cmd()
-        _patch_common(monkeypatch, fake)
-        monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
+@pytest.mark.parametrize("read_only", [False, True])
+def test_setup_leaves_build_and_lint_to_the_agent(monkeypatch, read_only):
+    # Given a repository with configured build and lint commands
+    fake = _fake_run_cmd()
+    _patch_common(monkeypatch, fake)
+    monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
 
-        # When setup prepares the workspace
-        setup = repo.setup_repo(_config(read_only=True))
-
-        # Then the repo and tools are ready without running lint
-        labels = fake.labels()
-        assert "verify-lint-pre" not in labels
-        assert "clone" in labels
-        assert "mise-install" in labels
-        assert setup.lint_before is True
-        assert setup.lint_gate_inert is False
-        assert any("Read-only workflow" in n for n in setup.notes)
-
-    def test_setup_leaves_the_build_command_to_the_agent(self, monkeypatch):
-        # Given a writable repository with a configured build command
-        fake = _fake_run_cmd()
-        _patch_common(monkeypatch, fake)
-        monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
-
-        # When setup prepares the workspace
-        setup = repo.setup_repo(_config(build_command="npm run build"))
-
-        # Then setup runs lint without invoking the build command
-        assert all(call["cmd"] != ["npm", "run", "build"] for call in fake.calls)
-        assert "verify-lint-pre" in fake.labels()
-        assert setup.lint_before is True
-
-    def test_lint_timeout_does_not_stop_the_task(self, monkeypatch):
-        # Given a slow lint command
-        fake = _fake_run_cmd()
-
-        def run_cmd(cmd, label, **kwargs):
-            if label == "verify-lint-pre":
-                assert kwargs["timeout"] == post_hooks.LINT_VERIFY_TIMEOUT_S
-                raise subprocess.TimeoutExpired(cmd=cmd, timeout=kwargs["timeout"])
-            return fake(cmd, label, **kwargs)
-
-        _patch_common(monkeypatch, fake)
-        monkeypatch.setattr(repo, "run_cmd", _answer_push_url(run_cmd))
-        monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
-
-        # When the lint baseline times out
-        setup = repo.setup_repo(_config())
-
-        # Then setup reports the timeout and continues
-        assert setup.lint_before is True
-        assert setup.lint_gate_inert is False
-        assert any(
-            "Initial lint (mise run lint) did not finish within" in note for note in setup.notes
-        )
-
-
-class TestBaselineCommandThatCannotStart:
-    """A configured command without shell operators is exec'd directly. When its
-    program is not installed the exec itself raises, where the same command
-    inside ``bash -lc`` exits 127. Both are a baseline that could not run, and
-    neither may end the task before the agent starts."""
-
-    def test_missing_program_is_a_failed_baseline_not_a_task_crash(self, monkeypatch):
-        # Given a lint command that is not installed
-        fake = _fake_run_cmd()
-
-        def run_cmd(cmd, label, **kwargs):
-            if label == "verify-lint-pre":
-                raise FileNotFoundError(2, "No such file or directory", cmd[0])
-            return fake(cmd, label, **kwargs)
-
-        _patch_common(monkeypatch, fake)
-        monkeypatch.setattr(repo, "run_cmd", _answer_push_url(run_cmd))
-        monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
-
-        # When setup tries to run it
-        setup = repo.setup_repo(_config(lint_command="gradle check"))
-
-        # Then setup records a failed lint baseline and continues
-        assert setup.lint_before is False
-        assert "Initial lint (gradle check) FAILED before agent changes" in setup.notes
-        # A configured command that cannot run is the operator's to correct; only
-        # the unconfigured default switches the "gating is off" warning on.
-        assert setup.lint_gate_inert is False
-
-    def test_unclosed_quote_is_a_failed_baseline_not_a_task_crash(self, monkeypatch):
-        # Given a lint command that the shell rejects with a syntax error
-        fake = _fake_run_cmd(returncodes={"verify-lint-pre": 2})
-        _patch_common(monkeypatch, fake)
-        monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
-
-        # When setup tries to run it
-        setup = repo.setup_repo(_config(lint_command='npx eslint "src'))
-
-        # Then the shell reports the syntax error and setup records a failed baseline
-        assert fake.cmd_for("verify-lint-pre") == ["bash", "-lc", 'npx eslint "src']
-        assert setup.lint_before is False
-
-
-class TestBaselineDefaultTaskMissing:
-    # What mise 2026.11.6 prints when no lint task exists (#749).
-    @pytest.mark.parametrize(
-        "said",
-        [
-            (
-                "mise ERROR unknown command: lint\n\nDid you mean:\n"
-                "  mise link\n  mise list\n  mise ln"
-            ),
-            (
-                "mise ERROR no task lint found\n\nDid you mean the command:\n"
-                "  mise link\n  mise list\n  mise ln\n\n"
-                "Available tasks:\n  Name  Description\n  test  "
-            ),
-        ],
-        ids=["no-mise-task-at-all", "other-mise-tasks-only"],
+    # When setup prepares the workspace
+    repo.setup_repo(
+        _config(read_only=read_only, build_command="npm run build", lint_command="npm run lint")
     )
-    def test_missing_default_lint_task_is_inert(self, monkeypatch, said):
-        # Given a repository without a mise lint task
-        fake = _fake_run_cmd()
 
-        def run_cmd(cmd, label, **kwargs):
-            if label == "verify-lint-pre":
-                return SimpleNamespace(returncode=1, stdout="", stderr=said)
-            return fake(cmd, label, **kwargs)
-
-        _patch_common(monkeypatch, fake)
-        monkeypatch.setattr(repo, "run_cmd", _answer_push_url(run_cmd))
-        monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
-
-        # When setup tries the default lint command
-        setup = repo.setup_repo(_config())
-
-        # Then the baseline reports that lint could not run
-        assert setup.lint_gate_inert is True
-        assert setup.lint_before is True  # no baseline, so nothing to regress from
-        assert any("lint verification is INERT" in n for n in setup.notes)
-        assert "Initial lint (mise run lint) FAILED before agent changes" not in setup.notes
+    # Then setup clones the repository and installs tools without running either check
+    commands = [call["cmd"] for call in fake.calls]
+    assert "clone" in fake.labels()
+    assert ["mise", "install"] in commands
+    assert ["npm", "run", "build"] not in commands
+    assert ["npm", "run", "lint"] not in commands
 
 
 class TestFindMiseConfigs:

@@ -30,8 +30,11 @@ discarded as lost work. If you ever find yourself outside `{workspace}/{task_id}
 - The repository default branch is `{default_branch}`.
 - Git is configured and authenticated — `git push` works without extra setup.
 - The `gh` CLI is pre-installed and authenticated via GH_TOKEN.
-- Dependencies have been installed via `mise install`.
-- Run `{build_command}` when you need to verify the build. The lint command is `{lint_command}`.
+- Check the setup results for tool installation.
+- When you change code, run both the build (`{build_command}`) and lint (`{lint_command}`) \
+before pushing or finishing the task. If these commands don't apply, use the repository's documented equivalents. \
+ABCA won't run either check for you. Fix failures caused by your changes and rerun the checks. \
+Report the results in your final message, including any checks you couldn't run and why.
 
 ### Setup results
 

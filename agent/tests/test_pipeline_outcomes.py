@@ -1,7 +1,5 @@
 """Unit tests for pipeline task outcome resolution and error chaining."""
 
-import pytest
-
 from config import NEEDS_INPUT_MARKER
 from hooks import _record_blocker_reason
 from models import AgentResult
@@ -43,41 +41,29 @@ class TestNeedsInputMarker:
 
 
 class TestResolveOverallTaskStatus:
-    def test_success_with_lint_ok(self):
+    def test_success(self):
         ar = AgentResult(status="success")
-        status, err = _resolve_overall_task_status(ar, lint_ok=True, pr_url="https://pr")
+        status, err = _resolve_overall_task_status(ar, pr_url="https://pr")
         assert status == "success"
         assert err is None
 
-    def test_end_turn_with_lint_ok(self):
+    def test_end_turn(self):
         ar = AgentResult(status="end_turn")
-        status, err = _resolve_overall_task_status(ar, lint_ok=True, pr_url=None)
+        status, err = _resolve_overall_task_status(ar, pr_url=None)
         assert status == "success"
         assert err is None
 
     def test_success_preserves_existing_error(self):
         """If agent reports success with a non-fatal error, it's preserved on success."""
         ar = AgentResult(status="success", error="non-fatal warning")
-        status, err = _resolve_overall_task_status(ar, lint_ok=True, pr_url=None)
+        status, err = _resolve_overall_task_status(ar, pr_url=None)
         assert status == "success"
         assert err == "non-fatal warning"
-
-    def test_required_lint_failure_fails_a_successful_agent_run(self):
-        # Given a successful agent run
-        agent = AgentResult(status="success")
-
-        # When required lint fails after the agent finishes
-        status, error = _resolve_overall_task_status(agent, lint_ok=False, pr_url="https://pr")
-
-        # Then the task explains which check failed
-        assert status == "error"
-        assert error == "Lint verification failed"
 
     def test_unknown_is_always_error_even_with_pr(self):
         ar = AgentResult(status="unknown", error=None)
         overall, err = _resolve_overall_task_status(
             ar,
-            lint_ok=True,
             pr_url="https://github.com/o/r/pull/1",
         )
         assert overall == "error"
@@ -85,26 +71,24 @@ class TestResolveOverallTaskStatus:
         assert "ResultMessage" in (err or "")
         assert "unknown" in (err or "").lower()
 
-    @pytest.mark.parametrize("lint_ok", [True, False])
-    def test_unknown_merges_existing_agent_error(self, lint_ok):
+    def test_unknown_merges_existing_agent_error(self):
         ar = AgentResult(status="unknown", error="receive_response() failed: boom")
-        overall, err = _resolve_overall_task_status(ar, lint_ok=lint_ok, pr_url=None)
+        overall, err = _resolve_overall_task_status(ar, pr_url=None)
         assert overall == "error"
         assert err is not None
         assert "receive_response() failed: boom" in err
         assert "ResultMessage" in err
 
-    @pytest.mark.parametrize("lint_ok", [True, False])
-    def test_error_status_without_message_gets_default(self, lint_ok):
+    def test_error_status_without_message_gets_default(self):
         ar = AgentResult(status="error", error=None)
-        overall, err = _resolve_overall_task_status(ar, lint_ok=lint_ok, pr_url=None)
+        overall, err = _resolve_overall_task_status(ar, pr_url=None)
         assert overall == "error"
         assert err is not None
         assert "agent_status='error'" in err
 
     def test_error_status_preserves_agent_error(self):
         ar = AgentResult(status="error", error="OOM killed")
-        status, err = _resolve_overall_task_status(ar, lint_ok=False, pr_url=None)
+        status, err = _resolve_overall_task_status(ar, pr_url=None)
         assert status == "error"
         assert err == "OOM killed"
 
@@ -113,7 +97,7 @@ class TestResolveOverallTaskStatus:
         # promoted into the terminal reason so the CDK classifier gives a remedy.
         _record_blocker_reason("egress_denied", "blocked host", resource="pypi.org")
         ar = AgentResult(status="error", error=None)
-        overall, err = _resolve_overall_task_status(ar, lint_ok=True, pr_url=None)
+        overall, err = _resolve_overall_task_status(ar, pr_url=None)
         assert overall == "error"
         assert err == "BLOCKED[egress_denied]: blocked host (resource: pypi.org)"
 
@@ -121,7 +105,7 @@ class TestResolveOverallTaskStatus:
         # A concrete SDK error must NOT be overwritten by the latch.
         _record_blocker_reason("egress_denied", "blocked host", resource="pypi.org")
         ar = AgentResult(status="error", error="receive_response() failed: boom")
-        overall, err = _resolve_overall_task_status(ar, lint_ok=True, pr_url=None)
+        overall, err = _resolve_overall_task_status(ar, pr_url=None)
         assert overall == "error"
         assert err == "receive_response() failed: boom"
 
@@ -131,13 +115,13 @@ class TestResolveOverallTaskStatus:
         # reason must win over the generic SDK-no-result message.
         _record_blocker_reason("egress_denied", "blocked host", resource="pypi.org")
         ar = AgentResult(status="unknown", error=None)
-        overall, err = _resolve_overall_task_status(ar, lint_ok=False, pr_url=None)
+        overall, err = _resolve_overall_task_status(ar, pr_url=None)
         assert overall == "error"
         assert err == "BLOCKED[egress_denied]: blocked host (resource: pypi.org)"
 
     def test_unknown_status_without_blocker_uses_sdk_message(self):
         ar = AgentResult(status="unknown", error=None)
-        overall, err = _resolve_overall_task_status(ar, lint_ok=False, pr_url=None)
+        overall, err = _resolve_overall_task_status(ar, pr_url=None)
         assert overall == "error"
         assert "ResultMessage" in (err or "")
 
@@ -150,7 +134,7 @@ class TestResolveOverallTaskStatus:
                 "on your bedrock deployment."
             ),
         )
-        overall, err = _resolve_overall_task_status(ar, lint_ok=True, pr_url=None)
+        overall, err = _resolve_overall_task_status(ar, pr_url=None)
         assert overall == "error"
         assert err is not None
         assert "not available" in err

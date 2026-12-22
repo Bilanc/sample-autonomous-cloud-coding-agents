@@ -227,6 +227,8 @@ GET /v1/tasks/{task_id}
 
 Returns full details of a task. Users can only access their own tasks.
 
+`final_message` contains the agent's answer when available, whether or not the run produced a pull request. The agent screens the answer for secrets and marks text truncated beyond 64 KiB. A run that ends before the agent answers omits the field.
+
 **Response: `200 OK`**
 
 ```json

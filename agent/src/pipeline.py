@@ -578,7 +578,9 @@ def _run_repoless_task(
 
     print_metrics(result_dict)
     terminal_status = "COMPLETED" if overall_status == "success" else "FAILED"
-    task_state.write_terminal(config.task_id, terminal_status, result_dict)
+    task_state.write_terminal(
+        config.task_id, terminal_status, result_dict, final_message=agent_result.result_text
+    )
     return result_dict
 
 
@@ -1886,7 +1888,10 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
 
             # Persist terminal state to DynamoDB
             terminal_status = "COMPLETED" if overall_status == "success" else "FAILED"
-            task_state.write_terminal(config.task_id, terminal_status, result_dict)
+            # Keep the session's answer out of the metrics and notification payload.
+            task_state.write_terminal(
+                config.task_id, terminal_status, result_dict, final_message=answer_text
+            )
 
             return result_dict
 
@@ -1925,7 +1930,12 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                 otel_trace_id=current_otel_trace_id(),
             )
             crash_dict = crash_result.model_dump()
-            task_state.write_terminal(config.task_id, "FAILED", crash_dict)
+            task_state.write_terminal(
+                config.task_id,
+                "FAILED",
+                crash_dict,
+                final_message=agent_for_chain.result_text if agent_for_chain else "",
+            )
             # Best-effort ❌ on the Linear issue so the stale 👀 doesn't linger.
             # No-op for non-Linear tasks; network/GraphQL failures are swallowed.
             # `linear_eyes_reaction_id` is initialized to None at the top of

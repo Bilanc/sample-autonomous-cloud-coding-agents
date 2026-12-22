@@ -218,7 +218,9 @@ def write_running(task_id: str) -> None:
         log("WARN", f"[task_state] write_running failed (best-effort): {type(e).__name__}: {e}")
 
 
-def write_terminal(task_id: str, status: str, result: dict | None = None) -> None:  # noqa: C901 -- 24 when the ceiling of 15 was set; must not grow
+def write_terminal(  # noqa: C901 -- 24 when the ceiling of 15 was set; must not grow
+    task_id: str, status: str, result: dict | None = None, *, final_message: str = ""
+) -> None:
     """Transition a task to a terminal state (COMPLETED or FAILED).
 
     Updates ``status_created_at`` and ``updated_at`` alongside ``status`` — see
@@ -253,6 +255,7 @@ def write_terminal(task_id: str, status: str, result: dict | None = None) -> Non
             "status_created_at = :sca",
             "updated_at = :t",
         ]
+        _add_final_message(final_message, update_parts, expr_values)
 
         if result:
             if result.get("pr_url"):
@@ -392,6 +395,21 @@ def write_terminal(task_id: str, status: str, result: dict | None = None) -> Non
                     )
             return
         log("WARN", f"[task_state] write_terminal failed (best-effort): {type(e).__name__}: {e}")
+
+
+def _add_final_message(text: str, update_parts: list[str], expr_values: dict[str, object]) -> None:
+    """Screen the entire answer before bounding its share of the DynamoDB item."""
+    if not text.strip():
+        return
+    from hooks import _screened
+
+    message = _screened(text.strip())
+    # Leave room for task inputs and diagnostics under DynamoDB's 400 KiB limit.
+    encoded = message.encode("utf-8")
+    if len(encoded) > 64 * 1024:
+        message = encoded[: 64 * 1024].decode("utf-8", errors="ignore") + "… [truncated]"
+    update_parts.append("final_message = :final_message")
+    expr_values[":final_message"] = message
 
 
 def write_trace_uri_conditional(task_id: str, uri: str) -> bool:

@@ -736,10 +736,9 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
 
                 err_payload = getattr(message, "result", None)
                 is_terminal_error = bool(getattr(message, "is_error", False))
-                # On a non-error result, ``message.result`` is the agent's final
-                # text — the deliverable for a repo-less knowledge task. Capture
-                # it so deliver_artifact can upload/post it.
-                if not is_terminal_error and err_payload:
+                # Only a successful response carries an answer. Other subtypes
+                # may use the same field for an SDK error.
+                if subtype == "success" and not is_terminal_error and err_payload:
                     result.result_text = str(err_payload)
                 # The Claude Code CLI may emit ResultMessage with subtype "success"
                 # while setting is_error for Bedrock entitlement / model-access failures.

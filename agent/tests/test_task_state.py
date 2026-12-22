@@ -180,6 +180,25 @@ class TestWriteRunningMaintainsStatusCreatedAt:
         assert "logs_url" not in calls[0]["UpdateExpression"]
 
 
+def test_terminal_message_is_screened_before_it_is_bounded(monkeypatch):
+    # Given a multi-byte answer with a credential spanning the storage limit
+    table = MagicMock()
+    monkeypatch.setattr(task_state, "_get_table", lambda: table)
+    text = "é" * 32760 + " " + "AKIA" + "IOSFODNN7EXAMPLE" + " more text"
+
+    # When the pipeline saves the message alongside a failed delivery
+    task_state.write_terminal("t-1", "FAILED", {"error": "Delivery failed"}, final_message=text)
+
+    # Then the task contains the redacted, visibly shortened answer and the error
+    update = table.update_item.call_args.kwargs
+    assert "final_message = :final_message" in update["UpdateExpression"]
+    values = update["ExpressionAttributeValues"]
+    assert values[":err"] == "Delivery failed"
+    assert "AKIA" not in values[":final_message"]
+    assert values[":final_message"].endswith("… [truncated]")
+    assert values[":final_message"].startswith("é" * 32760)
+
+
 class TestWriteTerminalMaintainsStatusCreatedAt:
     def test_completed_rewrites_sca_with_completed_prefix(self, monkeypatch):
         calls: list[dict] = []

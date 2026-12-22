@@ -308,6 +308,37 @@ class TestHowAFinishedTaskIsRecorded:
     """The terminal write is the record of the task: the API and the notifications
     read its status from it, the budget roll-up its cost."""
 
+    def test_records_the_final_message_separately_from_the_pull_request(self):
+        # Given a coding task with a final answer and a pull request
+        answer = "Fixed the cache invalidation and added a regression test."
+
+        # When the pipeline records the outcome
+        run = _run_task(_agent_succeeded(result_text=answer))
+
+        # Then the session has the answer without adding it to notifications or metrics
+        assert run.write_terminal.call_args.kwargs["final_message"] == answer
+        assert run.result["pr_url"] == _PR_URL
+        assert run.result["answer_text"] == ""
+        assert answer not in str(run.result)
+
+    def test_records_the_final_message_without_a_repository_or_pull_request(self, monkeypatch):
+        # Given a research task with no repository
+        monkeypatch.setenv("ARTIFACTS_BUCKET_NAME", "artifacts-bkt")
+        answer = "Token buckets suit this API."
+
+        # When the agent returns its answer and uploads the artifact
+        with patch("aws_session.tenant_client"):
+            run = _run_task(
+                _agent_succeeded(result_text=answer),
+                repo_url="",
+                resolved_workflow=_workflow("knowledge/web-research-v1"),
+                user_id="u-1",
+            )
+
+        # Then the answer is available even though there is no PR link
+        assert run.result["pr_url"] is None
+        assert run.write_terminal.call_args.kwargs["final_message"] == answer
+
     def test_green_build_with_a_pull_request_is_recorded_as_completed(self):
         run = _run_task()
 

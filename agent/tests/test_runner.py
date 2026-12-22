@@ -1010,6 +1010,17 @@ class TestErrorResult:
 
         assert run.result.error == "Agent session error (subtype='error_max_budget_usd')"
 
+    def test_error_subtype_does_not_supply_a_final_answer(self, monkeypatch):
+        # Given a failed SDK result with the diagnostic in its result field
+        message = _result(subtype="error", result="The model could not start.")
+
+        # When the runner reads it
+        run = _run_agent(monkeypatch, message)
+
+        # Then only the error carries the diagnostic
+        assert run.result.error == "The model could not start."
+        assert run.result.result_text == ""
+
     def test_failed_model_call_is_reported_with_its_result_text(self, monkeypatch):
         # A model call that the provider refuses ends the run with subtype
         # "success", ``is_error`` and the refusal as ``result``.

@@ -366,10 +366,7 @@ class AgentResult(BaseModel):
     session_id: str = ""
     error: str | None = None
     usage: TokenUsage | None = None
-    # The agent's final result text (ResultMessage.result on success). For a
-    # repo-less knowledge task this IS the deliverable that deliver_artifact
-    # uploads/posts. Empty for coding tasks (their product is the PR, not the
-    # text).
+    # The agent's final message, independent of any PR or artifact it delivered.
     result_text: str = ""
     # Clarify-before-spend: the question text captured when the agent
     # called the ``request_clarification`` tool instead of doing the work. A
@@ -432,8 +429,8 @@ class TaskResult(BaseModel):
     code_changed: bool | None = None
     # The agent's final answer text, surfaced verbatim on a no-change iteration
     # reply so a question gets an actual answer (not an empty "✅ Updated").
-    # Distinct from result_text's repo-less-artifact role; populated only for
-    # the no-op-iteration reply path. Empty otherwise.
+    # Also used for clarification requests. Other runs leave this notification
+    # field empty even when the task has a final message.
     answer_text: str = ""
     # The branch HEAD sha AFTER this run pushed (PR workflows). The screenshot
     # webhook matches a deploy's commit sha → the iteration task that pushed it,

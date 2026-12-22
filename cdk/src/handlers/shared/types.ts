@@ -240,6 +240,8 @@ export interface TaskRecord {
   readonly code_changed?: boolean;
   /** A6/#299: the agent's answer, surfaced on a no-change iteration reply. */
   readonly answer_text?: string;
+  /** Screened final response for the task owner, independent of the PR and notification text. */
+  readonly final_message?: string;
   /**
    * The branch HEAD sha this iteration pushed. The screenshot webhook matches a
    * deploy's commit sha → the iteration task that pushed it, so the preview
@@ -506,6 +508,7 @@ export interface TaskDetail {
   readonly branch_name: string;
   readonly session_id: string | null;
   readonly pr_url: string | null;
+  readonly final_message?: string;
   readonly error_message: string | null;
   readonly error_classification: ErrorClassification | null;
   /** Provenance of the task's submission — ``api`` for CLI/Cognito
@@ -1114,6 +1117,7 @@ export function toTaskDetail(
     branch_name: record.branch_name,
     session_id: record.session_id ?? null,
     pr_url: record.pr_url ?? null,
+    ...(record.final_message && { final_message: record.final_message }),
     error_message: record.error_message ?? null,
     error_classification: classifyError(record.error_message),
     channel_source: record.channel_source,

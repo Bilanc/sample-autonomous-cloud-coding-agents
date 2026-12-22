@@ -100,6 +100,22 @@ beforeEach(() => {
 });
 
 describe('get-task handler', () => {
+  test.each([null, 'https://github.com/org/repo/pull/1'])(
+    'returns the final message alongside pr_url %s',
+    async prUrl => {
+      // Given a completed task with an answer independently of any pull request
+      mockSend.mockResolvedValueOnce({
+        Item: { ...TASK_RECORD, status: 'COMPLETED', pr_url: prUrl, final_message: 'Tests passed.' },
+      });
+
+      // When the owner reads the task
+      const result = await handler(makeEvent());
+
+      // Then the answer and PR link are separate fields
+      expect(JSON.parse(result.body).data).toMatchObject({ final_message: 'Tests passed.', pr_url: prUrl });
+    },
+  );
+
   test('returns task detail successfully', async () => {
     const result = await handler(makeEvent());
 

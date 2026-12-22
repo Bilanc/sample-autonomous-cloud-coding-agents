@@ -223,6 +223,7 @@ export interface TaskDetail {
   readonly branch_name: string;
   readonly session_id: string | null;
   readonly pr_url: string | null;
+  readonly final_message?: string;
   readonly error_message: string | null;
   readonly error_classification: ErrorClassification | null;
   readonly prompt_version: string | null;

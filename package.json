@@ -32,6 +32,9 @@
     "**/eslint/minimatch": "^11.0.1",
     "**/@eslint/config-array/minimatch": "^11.0.1",
     "**/@typescript-eslint/typescript-estree/minimatch": "^11.0.1",
-    "**/test-exclude/minimatch": "^11.0.1"
+    "**/test-exclude/minimatch": "^11.0.1",
+    "**/cheerio/parse5": "^8.1.1",
+    "**/cheerio/parse5-htmlparser2-tree-adapter": "^8.0.2",
+    "**/cheerio/parse5-parser-stream": "^8.1.1"
   }
 }

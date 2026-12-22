@@ -785,8 +785,8 @@ Pinned version: `claude-agent-sdk==0.2.179` (Python; see `agent/pyproject.toml`)
 
 Our usage:
 - `PreToolUse` → Cedar policy evaluation (Phase 3), `can_use_tool`-style allow/deny. A call that needs an approval waits here for the decision.
-- `PostToolUse` → output scanner (secret/PII redaction); the egress-denial detector and the stuck guard see every tool call that completed.
-- `PostToolUseFailure` → egress-denial detector and stuck guard for a tool call that failed. The CLI fires this event, and no `PostToolUse`, for such a call (for Bash: a command that exits non-zero, unless the CLI reads that status as an answer, such as 1 from `grep` without a match).
+- `PostToolUse` → output scanner (secret/PII redaction) and egress-denial detector for a tool call that completed.
+- `PostToolUseFailure` → egress-denial detector for a tool call that failed. The CLI fires this event, and no `PostToolUse`, for such a call (for Bash: a command that exits non-zero, unless the CLI reads that status as an answer, such as 1 from `grep` without a match).
 - `Stop` (between-turns) → `_cancel_between_turns_hook`, `_nudge_between_turns_hook`, `_denial_between_turns_hook` (deny-with-steering), in this order.
 
 ### A.2 Between-turns injection mechanism
@@ -799,7 +799,7 @@ This is the mechanism that nudges and deny-with-steering use to inject agent-vis
 - A nudge, ask or denial with steering prompts another model response, which counts as one turn.
 - No "append to system prompt mid-run" primitive exists. `ClaudeAgentOptions.system_prompt` is set at construction.
 
-A hook that runs after a tool call can hand text to the model as well. With the pinned SDK (0.2.179, CLI 2.1.319), `hookSpecificOutput.additionalContext` returned by a `PostToolUse` or `PostToolUseFailure` hook reaches the model: the CLI sends it with the tool result, in the same request, as a system reminder, so it burns no turn. The stuck guard records repeated failures for the turn-limit error summary without sending advice to the model. This appendix used to say that such text does not reach the model's context (GitHub issues `claude-code#18427`, `claude-code#19643`); that does not hold for the pinned version.
+A hook that runs after a tool call can hand text to the model as well. With the pinned SDK (0.2.179, CLI 2.1.319), `hookSpecificOutput.additionalContext` returned by a `PostToolUse` or `PostToolUseFailure` hook reaches the model: the CLI sends it with the tool result, in the same request, as a system reminder, so it burns no turn. This appendix used to say that such text does not reach the model's context (GitHub issues `claude-code#18427`, `claude-code#19643`); that does not hold for the pinned version.
 
 ### A.3 Mid-run cancellation
 

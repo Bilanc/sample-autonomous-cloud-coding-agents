@@ -1,9 +1,9 @@
 # Evaluation
 
-The evaluation pipeline measures agent performance and feeds learnings back into prompts, memory, and configuration. In MVP, evaluation is manual (inspect PRs and logs). Automated evaluation is built incrementally across iterations.
+The evaluation pipeline measures agent performance to guide prompt and configuration changes. In MVP, evaluation is manual (inspect PRs and logs). Automated evaluation is built incrementally across iterations.
 
 - **Use this doc for:** understanding what gets evaluated, the tiered validation pipeline, memory effectiveness metrics, and the feedback loop.
-- **Related docs:** [MEMORY.md](./MEMORY.md) for how evaluation insights are stored, [OBSERVABILITY.md](./OBSERVABILITY.md) for telemetry data sources, [ORCHESTRATOR.md](./ORCHESTRATOR.md) for prompt versioning in the data model.
+- **Related docs:** [MEMORY.md](./MEMORY.md) for the status of cross-task memory, [OBSERVABILITY.md](./OBSERVABILITY.md) for telemetry data sources, [ORCHESTRATOR.md](./ORCHESTRATOR.md) for prompt versioning in the data model.
 
 ## What to evaluate
 
@@ -28,13 +28,11 @@ Evaluation consumes the same data that observability and code attribution captur
 | Agent logs and traces | CloudWatch logs, X-Ray spans, tool calls, reasoning steps |
 | Code artifacts | PR description, commits, diff, repo/branch/issue links |
 | PR outcome signals | Merged vs. closed-without-merge, read from GitHub once an hour and recorded on the task record and as a `pr_outcome_recorded` task event (see [Pull-request outcomes](./OBSERVABILITY.md#pull-request-outcomes)). Writing it as a positive/negative signal on task episodes is a later step. |
-| Review feedback | PR review comments captured via the review feedback memory loop (see [MEMORY.md](./MEMORY.md)) |
+| Review feedback | Capturing PR review comments for future tasks is planned (see [MEMORY.md](./MEMORY.md)) |
 
 ## Agent self-feedback
 
-At task end, the platform prompts the agent: *"What information, context, or instructions were missing that would have helped you complete this task more effectively?"* The response is stored in long-term memory with `insight_type: "agent_self_feedback"` and retrieved during context hydration for future tasks on the same repo.
-
-Recurring themes (e.g. "I needed to know this repo uses a custom linter") are surfaced in evaluation dashboards and used to update per-repo system prompts or onboarding artifacts. The cost is a single additional turn per task.
+The harness skips extraction of `## Agent notes` from pull request descriptions. With [cross-task memory](./MEMORY.md) disabled, later tasks receive no Agent notes through memory.
 
 ## Prompt versioning
 

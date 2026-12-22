@@ -377,7 +377,7 @@ At public US East (N. Virginia) first-tier list rates verified in August 2026, t
 |---------|---------|---------------|
 | Bedrock (Claude Opus 5.5, Haiku 5.5, plus Sonnet 4.6, Opus 4.8, Opus 5, Haiku 4.5 for pinned repos) | Agent reasoning, cross-region inference profiles | Yes |
 | Bedrock Guardrails | Prompt injection detection on task input | Yes |
-| Bedrock AgentCore Memory | Semantic + episodic extraction strategies | Yes |
+| Bedrock AgentCore Memory | The stack provisions the store and grants access, but tasks skip [cross-task memory](../design/MEMORY.md) reads and writes. | Yes |
 | AWS Agent Registry (preview, default-on) | Versioned agent asset catalog and governance | N/A (managed preview service) |
 
 ### Networking

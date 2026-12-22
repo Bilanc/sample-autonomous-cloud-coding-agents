@@ -47,7 +47,7 @@ Build and test: `mise //cdk:build` (compile + lint + type-check + test + synth).
 
 ### `agent/` - Agent runtime (Python)
 
-The code that runs inside the compute environment (AgentCore MicroVM). This is the agent itself: the execution loop, system prompts, tool configuration, memory writes, and the Docker image.
+The code that runs inside the compute environment (AgentCore MicroVM). This is the agent itself: the execution loop, system prompts, tool configuration, and the Docker image.
 
 | I want to... | Look at |
 |---|---|

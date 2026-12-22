@@ -10,7 +10,7 @@ description: ABCA  - Autonomous Background Coding Agents on AWS.
 
 **ABCA (Autonomous Background Coding Agents on AWS)** is a sample of what a self-hosted background coding agents platform might look like on AWS. Users can create background coding agents, then submit coding tasks to them and the agents work autonomously in the cloud  - cloning repos, writing code, running tests, and opening pull requests for review. No human interaction during execution.
 
-The platform is built on AWS CDK with a modular architecture: an input gateway normalizes requests from any channel, a durable orchestrator executes each task according to a blueprint, and isolated compute environments run each agent. Agents learn from past interactions through a tiered memory system backed by AgentCore Memory, and a review feedback loop captures PR review comments to improve future runs.
+The platform is built on AWS CDK with a modular architecture: an input gateway normalizes requests from any channel, a durable orchestrator executes each task according to a blueprint, and isolated compute environments run each agent.
 
 ## Why this matters: software dark factories
 
@@ -41,7 +41,7 @@ Maturity along these axes is a continuum, not a binary. Organizations typically 
 | 2 | Isolated execution | Strong | AgentCore Runtime MicroVM per task, VPC with private subnets, DNS firewall, per-blueprint scoped credentials |
 | 3 | Durable, replayable orchestration | Partial | Lambda Durable Functions with checkpoint/resume, typed state machine, concurrency drift reconciliation; deterministic replay bundles are planned |
 | 4 | Intrinsic evaluation | Partial | Pre-flight checks, build/lint verification, Bedrock Guardrails, Cedar tool policy; tiered validation, PR risk classification, and evaluation pipeline are planned |
-| 5 | Persistent memory with guardrails | Partial | AgentCore Memory with semantic and episodic strategies, SHA-256 provenance, fail-open writes; trust-aware retrieval, decay, quarantine, and procedural memory are planned |
+| 5 | Persistent memory with guardrails | Disabled | The stack provisions AgentCore Memory and grants access, but tasks skip memory reads and writes. |
 | 6 | Observability, attribution, and auditability | Strong | OpenTelemetry spans, operator dashboard, TaskEvents audit trail, model-invocation logging, prompt versioning, per-commit `Task-Id` trailers |
 | 7 | Metered cost, capacity, and blast radius | Partial | Optional per-task USD budgets, per-user concurrency, WAF rate limits, tool-call policy; team/monthly budgets and cost-aware routing are planned |
 | 8 | Governed, reversible release path | Planned | Human PR review is the current gate; signed artifacts, staging→prod promotion, deployment evidence bundles, and rollback lineage are planned |
@@ -59,7 +59,6 @@ Key characteristics:
 - **Repository-scoped**  - each task targets a specific repo
 - **Outcome-measurable**  - the PR is either merged, revised, or rejected
 - **Fire and forget**  - submit, forget, review the outcome
-- **Learns over time**  - the more you use it, the more it self-improves
 
 ## Get started
 
@@ -70,7 +69,7 @@ Key characteristics:
 Each task follows a **blueprint**  - a hybrid workflow that mixes deterministic steps (no LLM, predictable, cheap) with agentic steps (LLM-driven, flexible, expensive):
 
 1. **Admission**  - the orchestrator validates the request, checks concurrency limits, and queues the task if needed.
-2. **Context hydration**  - the platform gathers context: task description, GitHub issue body, repo-intrinsic knowledge (CLAUDE.md, README), and memory from past tasks on the same repo.
+2. **Context hydration**  - the platform assembles the task description and any GitHub issue or PR review context. The agent can also read instructions in the repository's `CLAUDE.md`.
 3. **Pre-flight**  - fail-closed readiness checks verify GitHub API reachability and repository access before consuming compute. Doomed tasks fail fast with a clear reason (`GITHUB_UNREACHABLE`, `REPO_NOT_FOUND_OR_NO_ACCESS`) instead of burning runtime.
 4. **Agent execution**  - the agent runs in an isolated MicroVM with persistent session storage for select caches: clones the repo, creates a branch, edits code, commits, runs tests and lint. The orchestrator polls for completion without blocking compute.
-5. **Finalization**  - the orchestrator infers the result (PR created or not), runs optional validation (lint, tests), extracts learnings into memory, and updates task status.
+5. **Finalization**  - the orchestrator infers the result (PR created or not), runs optional validation (lint, tests), and updates task status.

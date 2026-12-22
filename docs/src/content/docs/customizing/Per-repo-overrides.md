@@ -10,7 +10,7 @@ Blueprints can configure per-repository settings that override platform defaults
 | `runtime_arn` | AgentCore runtime ARN override | Platform default |
 | `model_id` | Bedrock inference-profile ID (geo-prefixed, matching the deployment's `bedrockGeoRegion`) | `global.anthropic.claude-opus-5-5` |
 | `max_budget_usd` | Default cost budget in USD per task, `0.01`–`100` (Blueprint `agent.maxBudgetUsd`) | $25 |
-| `memory_token_budget` | Token budget for the memory context (repository knowledge and past task episodes) loaded into the agent's prompt; a positive integer (Blueprint `agent.memoryTokenBudget`) | 2000 |
+| `memory_token_budget` | Stored repository setting (Blueprint `agent.memoryTokenBudget`). It has no effect while cross-task memory is disabled. | Inactive |
 | `system_prompt_overrides` | Additional system prompt instructions | None |
 | `github_token_secret_arn` | Per-repo GitHub token (Secrets Manager ARN) | Platform default |
 | `poll_interval_ms` | Poll interval for awaiting completion (5000–300000) | 30000 |
@@ -19,7 +19,7 @@ Blueprints can configure per-repository settings that override platform defaults
 
 A task’s `--max-budget` (CLI) or `max_budget_usd` (API) overrides the repository’s Blueprint budget. If neither is set, the orchestrator sends a $25 budget for the task.
 
-`memory_token_budget` has no per-task override: the value in the repository's record applies to every task on it, and the platform default (2000) applies to a repository whose record has none. The budget trims what context hydration retrieves from memory (at most five knowledge records and three episodes); it does not retrieve more. A value that is not a positive integer fails at CDK synth. `bgagent repo show <owner/repo>` prints the value in effect.
+The stack leaves [cross-task memory](/sample-autonomous-cloud-coding-agents/architecture/memory) disabled. Tasks neither retrieve previous task summaries nor save new ones to AgentCore Memory. CDK still requires a positive integer if you set `agent.memoryTokenBudget`.
 
 ### Removing a per-repo override
 

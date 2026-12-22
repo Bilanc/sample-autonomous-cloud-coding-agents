@@ -130,7 +130,7 @@ From lowest to highest priority:
 | `runtime_arn` | Stack-level env var | CDK stack props |
 | `model_id` | `global.anthropic.claude-opus-5-5` | injected by the stack as `ANTHROPIC_MODEL` from `bedrockGeoRegion`; `agent/src/config.py` holds the no-env fallback — see [Model configuration](/sample-autonomous-cloud-coding-agents/developer-guide/model-configuration) |
 | `max_budget_usd` | $25 | Set a per-repo default with Blueprint `agent.maxBudgetUsd` (`0.01`–`100`, validated at synth) or per task with `--max-budget` / `max_budget_usd`. See [Per-repo overrides](/sample-autonomous-cloud-coding-agents/customizing/per-repo-overrides) for the complete list of surfaces a budget can come from |
-| `memory_token_budget` | 2000 | Platform constant (`DEFAULT_MEMORY_TOKEN_BUDGET` in `cdk/src/handlers/shared/memory.ts`). Set a per-repo value with Blueprint `agent.memoryTokenBudget` (a positive integer, validated at synth); there is no per-task override |
+| `memory_token_budget` | Inactive | Blueprint still validates and stores `agent.memoryTokenBudget` if supplied. The setting has no effect while [cross-task memory](/sample-autonomous-cloud-coding-agents/architecture/memory) is disabled. |
 | `github_token_secret_arn` | Stack-level secret | CDK stack props |
 | `poll_interval_ms` | 30000 | Orchestrator constant |
 
@@ -142,7 +142,7 @@ The orchestrator reads `RepoConfig` at task time. Each pipeline step consumes sp
 |---|---|
 | `load-blueprint` | `compute_type`, `custom_steps`, `step_sequence` |
 | `admission-control` | `status` (defense-in-depth) |
-| `hydrate-context` | `github_token_secret_arn`, `system_prompt_overrides`, `memory_token_budget` |
+| `hydrate-context` | `github_token_secret_arn`, `system_prompt_overrides` |
 | `pre-flight` | `github_token_secret_arn` |
 | `start-session` | `compute_type`, `runtime_arn`, `model_id`, `max_budget_usd` |
 | `await-agent-completion` | `poll_interval_ms` |
@@ -260,7 +260,7 @@ Configurations can become stale as repos evolve. The platform supports re-onboar
 
 **What gets re-onboarded:** Container image (rebuilt with updated deps), system prompt and rules (re-discovered from repo files), tool profile, and blueprint config (cost budget, model selection).
 
-**What is preserved:** Long-term memory (repo knowledge, episodes, review rules) persists across re-onboarding. The memory consolidation strategy handles contradictions. Webhook integrations are also preserved.
+**What is preserved:** Re-onboarding keeps webhook integrations and leaves the AgentCore Memory store untouched.
 
 ## Customization artifacts
 

@@ -1501,8 +1501,8 @@ class TestPushCapabilityPreflight:
         assert "push-preflight" not in fake.labels()
 
     def test_repo_optional_artifact_workflow_with_a_repo_is_gated(self, monkeypatch):
-        # default/agent-v1 declares primary: artifact but requires_repo: false; run
-        # with a repository it still opens a PR, so it is checked.
+        # The default workflow skips setup_repo. A direct call still checks
+        # push access because this is not a managed artifact checkout.
         from workflow import load_workflow
 
         assert not load_workflow("default/agent-v1").delivers_repo_artifact

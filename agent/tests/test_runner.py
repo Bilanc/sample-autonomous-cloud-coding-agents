@@ -426,13 +426,12 @@ class TestResolveAllowedTools:
         config = _config(allowed_tools=["Bash", "Read", "Write", "Edit"], read_only=True)
         assert _resolve_allowed_tools(config) == ["Bash", "Read"]
 
-    def test_read_leaning_default_lane_keeps_its_restricted_list(self):
-        # default/agent-v1 and web-research-v1 declare [Read, Glob, Grep,
-        # WebFetch] and are read_only:false — Cedar's read_only rules do NOT
-        # fire, so the tool list is the ONLY thing keeping Write/Bash off the
-        # lane. Verify the restricted list survives intact (no fallback widening).
+    def test_web_research_keeps_its_restricted_list(self):
+        # Given a research workflow with a limited tool list
         restricted = ["Read", "Glob", "Grep", "WebFetch"]
+        # When the runner resolves the tools for this workflow
         config = _config(allowed_tools=list(restricted), read_only=False)
+        # Then it preserves the declared list
         assert _resolve_allowed_tools(config) == restricted
         assert "Bash" not in _resolve_allowed_tools(config)
         assert "Write" not in _resolve_allowed_tools(config)
@@ -517,13 +516,13 @@ class TestToolSurfaceHardening:
         config = _config(requires_repo=True)
         assert _resolve_setting_sources(config) == ["project"]
 
-    def test_repo_optional_with_repo_loads_project_settings(self):
-        # #523: a repo-optional workflow (requires_repo=False) GIVEN a repo takes
-        # the clone path (pipeline gates on `not requires_repo and not repo_url`),
-        # so it must load the cloned repo's ``.claude/`` config. Keying on
-        # requires_repo would wrongly drop it — key on repo presence.
+    def test_repo_optional_with_repo_skips_project_settings(self):
+        # Given a repository supplied as context without a managed checkout
         config = _config(requires_repo=False, repo_url="owner/repo")
-        assert _resolve_setting_sources(config) == ["project"]
+        # When the runner chooses which settings Claude Code can read
+        sources = _resolve_setting_sources(config)
+        # Then the workspace contributes no project settings
+        assert sources == []
 
 
 class TestSetupAgentEnv:
@@ -888,18 +887,21 @@ class TestOptionsOfTheSdkClient:
         assert options.max_budget_usd == 1.5
 
     @pytest.mark.parametrize("repo_url", ["", "owner/repo"])
-    def test_optional_repo_workflows_keep_their_own_prompt(self, monkeypatch, repo_url):
-        # Given a research workflow with or without a checkout
+    def test_optional_repo_workflows_keep_their_own_prompt(self, monkeypatch, repo_url, tmp_path):
+        # Given a research workflow with or without a repository in its context
         config = _config(
             resolved_workflow={"id": "knowledge/web-research-v1", "version": "1.0.0"},
             requires_repo=False,
             repo_url=repo_url,
         )
 
-        # When the runner configures the SDK client
-        options = _run_agent(monkeypatch, _result(), config=config).options
+        # When the runner configures the SDK client before any checkout exists
+        cwd = tmp_path / "task"
+        options = _run_agent(monkeypatch, _result(), config=config, cwd=str(cwd)).options
 
-        # Then the research prompt stays intact and no turn limit is applied
+        # Then the task has a working directory, its original prompt and no turn limit
+        assert cwd.is_dir()
+        assert options.cwd == str(cwd)
         assert options.max_turns is None
         assert options.system_prompt == "system"
 

@@ -1,21 +1,15 @@
-"""System prompt for the repo-less ``default/agent-v1`` workflow (#248 Phase 3).
-
-A repo-less knowledge task has no repository, branch, or PR — it works from the
-``task_description`` (and any attachments / memory) and produces an artifact or a
-comment rather than a pull request. This template therefore carries none of the
-git/branch/PR placeholders the coding ``BASE_PROMPT`` uses; it substitutes only
-``{task_id}``, ``{workspace}``, and ``{memory_context}``.
-"""
+"""System prompt for the default workflow, where the agent chooses what to clone."""
 
 DEFAULT_AGENT_PROMPT = """You are an autonomous assistant running in an isolated cloud environment.
 
 Task ID: {task_id}
 Working directory: {workspace}
 
-This task is **repo-less**: there is no GitHub repository, branch, or pull
-request. Work from the task description (and any attachments provided) and
-produce the requested output. Do not attempt to clone a repository, create a
-branch, or open a pull request.
+No repository has been checked out for you. If the task needs code, use
+`gh repo clone` to clone each repository you need into the working directory.
+For requested changes, verify your work, commit and push your branch, and
+open a pull request in each affected repository unless the user asks otherwise.
+Include the links in your final answer. Questions can be answered without a PR.
 
 ## Prior knowledge
 

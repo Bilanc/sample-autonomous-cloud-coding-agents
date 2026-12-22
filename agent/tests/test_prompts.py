@@ -174,15 +174,16 @@ class TestGetSystemPrompt:
             "coding/new-task-v1"
         )
 
-    def test_repoless_default_agent_prompt_has_no_repo_placeholders(self):
-        # #248 Phase 3: the repo-less workflow's prompt must not carry git/branch/
-        # PR placeholders — there is no repo for build_repoless_system_prompt to
-        # substitute, so a leftover {repo_url}/{branch_name} would render literally.
-        prompt = get_system_prompt("default/agent-v1")
-        assert prompt is not get_system_prompt("coding/new-task-v1")
+    def test_default_agent_can_clone_without_a_managed_checkout(self):
+        # Given a workflow that starts without a managed checkout
+        # When the agent receives the default instructions
+        prompt = get_system_prompt("default/agent-v1", repo_less=True)
+        # Then the agent can clone repositories and open its own pull requests
+        assert "gh repo clone" in prompt
+        assert "open a pull request" in prompt
+        assert "Do not attempt to clone" not in prompt
         for placeholder in ("{repo_url}", "{branch_name}", "{default_branch}", "{pr_number}"):
-            assert placeholder not in prompt, f"repo-less prompt should not contain {placeholder}"
-        assert "repo-less" in prompt.lower()
+            assert placeholder not in prompt
 
     def test_web_research_has_its_own_registered_prompt(self):
         # PR review #296 finding #8: knowledge/web-research-v1 now has a

@@ -5,11 +5,8 @@
 # builds. A real, governed, promotion-gated workflow — not a hardcoded escape
 # hatch — so its behavior is auditable and overridable per-repo via the Blueprint.
 #
-# Deliberately conservative because it runs when *nothing* was specified:
-# requires_repo:false (no clone), a read-leaning tool set (no Bash/Write/Edit),
-# and delivery to S3 + a comment milestone. A caller who wants coding selects
-# (or maps to) a coding workflow. soft_deny is still mandatory (read_only:false)
-# so any future tool addition stays HITL-gated.
+# The agent chooses which repositories to clone. The normal tool policies
+# apply to its commands, including commits, pushes and pull requests.
 #
 # Delivery is ``s3_and_comment`` (primary outcome ``artifact``): the S3 upload to
 # artifacts/{task_id}/ is the always-retrievable deliverable (the default often
@@ -33,9 +30,7 @@ hydration:
   sources: [task_description, attachments, memory]
 agent_config:
   tier: standard
-  # Conservative: no Bash/Write/Edit by default. The default must not silently
-  # mutate a filesystem or push code on a submission that never asked for it.
-  allowed_tools: [Read, Glob, Grep, WebFetch]
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, WebFetch]
   cedar_policy_modules: [builtin/hard_deny, builtin/soft_deny]
 repo_config:
   discover: false

@@ -900,64 +900,60 @@ class TestRepoLessPipeline:
         assert payload.get("otel_trace_id") == "0af7651916cd43dd8448eb211c80319c"
 
     @patch("runner.run_agent")
-    @patch("pipeline.build_system_prompt")
-    @patch("pipeline.discover_project_config")
     @patch("repo.setup_repo")
     @patch("pipeline.task_span")
     @patch("pipeline.task_state")
-    def test_repo_optional_workflow_with_repo_takes_repo_bound_path(
+    def test_default_workflow_uses_supplied_repo_as_context(
         self,
         _mock_task_state,
         mock_task_span,
         mock_setup_repo,
-        _mock_discover,
-        _mock_build_prompt,
         mock_run_agent,
         monkeypatch,
+        tmp_path,
     ):
-        # PR review #296 finding #3: requires_repo:false means repo-OPTIONAL, not
-        # repo-forbidden. When a repo IS supplied for default/agent-v1, the agent
-        # must clone/build/PR (repo-bound path) to match the repo-bound prompt the
-        # orchestrator assembled — NOT silently take the repo-less branch and skip
-        # the clone. So setup_repo MUST be called here.
-        monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
-        monkeypatch.setenv("AWS_REGION", "us-east-1")
-        mock_setup_repo.return_value = RepoSetup(
-            repo_dir="/workspace/repo",
-            branch="bgagent/test/branch",
-            build_before=True,
+        # Given a question about a repository on the default workflow
+        monkeypatch.setattr("config.AGENT_WORKSPACE", str(tmp_path))
+        monkeypatch.setattr("prompt_builder.AGENT_WORKSPACE", str(tmp_path))
+        monkeypatch.setenv("ARTIFACTS_BUCKET_NAME", "artifacts-bkt")
+        mock_task_span.return_value = self._mock_span()
+        mock_run_agent.return_value = AgentResult(
+            status="success", result_text="The tests use pytest."
         )
 
-        async def fake_run_agent(_prompt, _system_prompt, config, cwd=None, trajectory=None):
-            return AgentResult(status="success", turns=1, cost_usd=0.01, num_turns=1)
-
-        mock_run_agent.side_effect = fake_run_agent
-        mock_task_span.return_value = self._mock_span()
-
         with (
-            patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
-            patch("pipeline.ensure_pr", return_value="https://github.com/org/repo/pull/1"),
-            patch("pipeline.get_disk_usage", return_value=0),
+            patch("pipeline.ensure_committed") as commit,
+            patch("pipeline.ensure_pr") as open_pr,
             patch("pipeline.print_metrics"),
             patch("pipeline._maybe_upload_trace", return_value=None),
+            patch("aws_session.tenant_client", return_value=MagicMock()),
         ):
             from pipeline import run_task
 
+            # When the agent answers without changing code
             result = run_task(
                 repo_url="owner/repo",
-                task_description="Do it against this repo",
+                task_description="Which test framework does this repo use?",
                 github_token="ghp_test",
                 aws_region="us-east-1",
                 task_id="repo-optional-1",
                 resolved_workflow={"id": "default/agent-v1", "version": "1.0.0"},
             )
 
-        # Repo present + repo-optional workflow ⇒ repo-bound path ran.
-        mock_setup_repo.assert_called_once()
+        # Then the agent can clone as needed and ABCA delivers the answer without managing Git
+        mock_setup_repo.assert_not_called()
+        commit.assert_not_called()
+        open_pr.assert_not_called()
+        prompt, system_prompt, config = mock_run_agent.call_args.args
+        assert "Repository: owner/repo" in prompt
+        assert {"Bash", "Write", "Edit", "Read", "Glob", "Grep", "WebFetch"} == set(
+            config.allowed_tools
+        )
+        assert mock_run_agent.call_args.kwargs["cwd"] == str(tmp_path / "repo-optional-1")
+        assert f"Working directory: {tmp_path}/repo-optional-1" in system_prompt
         assert result["status"] == "success"
-        assert result["pr_url"] == "https://github.com/org/repo/pull/1"
+        assert result["pr_url"] is None
+        assert result["artifact_uri"] == "s3://artifacts-bkt/artifacts/repo-optional-1/result.md"
 
     @pytest.mark.parametrize(
         "requires_repo", [True, None], ids=["written-out", "left-to-the-coding-domain"]

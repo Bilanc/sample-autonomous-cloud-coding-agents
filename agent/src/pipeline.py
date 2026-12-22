@@ -417,7 +417,7 @@ def _run_repoless_task(
     memory_id: str,
     system_prompt_overrides: str,
 ) -> dict:
-    """Run a repo-less workflow (#248 Phase 3) and return the result dict.
+    """Run a workflow with no platform-managed checkout and return its result.
 
     No clone / build / PR: the workflow runner drives the full repo-less step
     list (``hydrate_context`` → ``run_agent`` → ``deliver_artifact``) inside the
@@ -434,12 +434,7 @@ def _run_repoless_task(
     wf = load_workflow(workflow_id)
     system_prompt = build_repoless_system_prompt(config, hc, system_prompt_overrides)
 
-    # Attachments, as on the repo lane: downloaded into the task's own directory
-    # under the agent workspace and named in its prompt. Not into the workspace
-    # itself: that is one directory for every task without a repository a server
-    # runs, and a failed download removes its whole attachments directory. For a
-    # task without a repository the orchestrator leaves the attachments to the
-    # agent (its prompt is the description only).
+    # Give agent-created clones and attachments a directory specific to this task.
     prepared_attachments = _download_task_attachments(
         config, f"{AGENT_WORKSPACE}/{config.task_id}", progress
     )
@@ -542,15 +537,13 @@ def _run_repoless_task(
 
     trace_s3_uri = _maybe_upload_trace(config, trajectory, progress)
 
-    # Episodic memory for a repo-less task is keyed on user:{user_id} (ADR-014
-    # addendum) — the same namespace the orchestrator fallback + hydration read.
-    # Fail-open: a memory write failure must not fail the task.
+    # Match the orchestrator's memory namespace even without a managed checkout.
     memory_written = False
     effective_memory_id = memory_id or os.environ.get("MEMORY_ID", "")
-    if effective_memory_id and config.user_id:
+    if effective_memory_id and (config.repo_url or config.user_id):
         memory_written = agent_memory.write_task_episode(
             memory_id=effective_memory_id,
-            actor=f"user:{config.user_id}",
+            actor=config.repo_url or f"user:{config.user_id}",
             task_id=config.task_id,
             status="COMPLETED" if overall_status == "success" else "FAILED",
             cost_usd=agent_result.cost_usd,
@@ -572,7 +565,7 @@ def _run_repoless_task(
     result_dict = result.model_dump()
 
     root_span.set_attribute("task.status", result.status)
-    root_span.set_attribute("task.repo_less", True)
+    root_span.set_attribute("task.repo_less", not config.repo_url)
     if result.cost_usd is not None:
         root_span.set_attribute("agent.cost_usd", float(result.cost_usd))
 
@@ -1234,34 +1227,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
 
                     prompt = assemble_prompt(config)
 
-            # Repo-less path (#248 Phase 3): a knowledge workflow has no repo to
-            # clone, build, or PR. Drive its steps (hydrate_context → run_agent →
-            # deliver_artifact) through the workflow runner and assemble the
-            # terminal result, skipping the repo-coupled segment below entirely.
-            #
-            # ``requires_repo: false`` means repo-OPTIONAL, not repo-forbidden:
-            # create-task-core admits and persists a repo for such a workflow,
-            # and the orchestrator then assembles a repo-bound prompt (issue/PR
-            # fetch). Keying the repo-less branch on ``requires_repo`` ALONE made
-            # the agent skip the clone while the prompt promised a repo — the two
-            # halves disagreed (PR review #296 finding #3). So take the repo-less
-            # path only when no repo was actually supplied; when a repo IS present
-            # it is hydrated as context exactly like a coding task (clone → build →
-            # PR), honoring the repo-bound prompt the orchestrator built.
-            if not config.requires_repo and not config.repo_url:
-                return _run_repoless_task(
-                    config=config,
-                    prompt=prompt,
-                    hc=hc,
-                    progress=progress,
-                    trajectory=trajectory,
-                    root_span=root_span,
-                    start_time=time.time(),
-                    memory_id=memory_id,
-                    system_prompt_overrides=system_prompt_overrides,
-                )
-
-            # Configure git identity and gh auth before setup_repo() uses them.
+            # Configure git identity and gh auth for both managed and agent-created clones.
             # Use GIT_AUTHOR_*/GIT_COMMITTER_* env vars rather than
             # `git config --global`: git honors these for every commit (inherited
             # by Claude Code and the safety-net commit in post_hooks) WITHOUT
@@ -1279,6 +1245,21 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
             os.environ["TASK_ID"] = config.task_id
             if prompt_version:
                 os.environ["PROMPT_VERSION"] = prompt_version
+
+            # Supplying a repository adds context. Only workflows requiring a
+            # checkout should run setup_repo and its commit and PR post-hooks.
+            if not config.requires_repo:
+                return _run_repoless_task(
+                    config=config,
+                    prompt=prompt,
+                    hc=hc,
+                    progress=progress,
+                    trajectory=trajectory,
+                    root_span=root_span,
+                    start_time=time.time(),
+                    memory_id=memory_id,
+                    system_prompt_overrides=system_prompt_overrides,
+                )
 
             # ── Early ACK ────────────────────────────────────────────────────
             # Acknowledge the task is picked up BEFORE the (potentially long)
@@ -1513,16 +1494,6 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
             # because it is declared by the workflow contract
             # (terminal_outcomes.primary + requires_repo), not by a workflow id, and
             # the alternative is silently opening a PR for a document task.
-            #
-            # BOTH conditions matter: a repo-LESS artifact workflow
-            # (default/agent-v1, web-research) never reaches this repo-bound
-            # branch, but default/agent-v1 is repo-OPTIONAL — run WITH a repo it
-            # takes THIS path yet still expects a PR (primary: artifact but
-            # requires_repo: false). So gate on requires_repo too, or a
-            # repo-optional default-agent run would wrongly skip its PR. The rule is
-            # Workflow.delivers_repo_artifact (the resolved requires_repo, as in
-            # build_config: a coding workflow may leave the line out), which the push
-            # preflight in repo.setup_repo applies too, so a task it skips never pushes.
             artifact_workflow = bool(_workflow and _workflow.delivers_repo_artifact)
             artifact_uri: str | None = None  # set by the artifact branch below
 

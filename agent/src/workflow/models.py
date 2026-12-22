@@ -260,9 +260,8 @@ class Workflow(BaseModel):
         """A repository-bound workflow whose terminal outcome is a document, not a PR.
 
         It clones the repository for context, skips the build and PR post-hooks and
-        delivers the agent's result as an artifact, so it never pushes. Both
-        conditions matter: ``default/agent-v1`` declares ``primary: artifact`` but
-        ``requires_repo: false``, and run with a repository it still opens a PR.
+        delivers the agent's result as an artifact, so it never pushes.
+        The default workflow delivers an artifact without a managed checkout.
         Uses ``resolved_requires_repo``, as ``build_config`` does: a ``coding``
         workflow may leave ``requires_repo`` out, and the raw field is then None.
         """

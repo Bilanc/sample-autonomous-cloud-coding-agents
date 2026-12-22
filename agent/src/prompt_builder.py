@@ -88,7 +88,7 @@ def build_repoless_system_prompt(
     workflow_id = (config.resolved_workflow or {}).get("id", REPO_LESS_DEFAULT_WORKFLOW_ID)
     system_prompt = get_system_prompt(workflow_id, repo_less=True)
     system_prompt = system_prompt.replace("{task_id}", config.task_id)
-    system_prompt = system_prompt.replace("{workspace}", AGENT_WORKSPACE)
+    system_prompt = system_prompt.replace("{workspace}", f"{AGENT_WORKSPACE}/{config.task_id}")
     system_prompt = system_prompt.replace(
         "{memory_context}", _render_memory_context(hydrated_context)
     )

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import os
 import subprocess
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from clarification_tool import (
     CLARIFICATION_SERVER_NAME,
@@ -42,6 +42,9 @@ from output_scanner import scan_tool_output
 from progress_writer import _ProgressWriter
 from shell import _clean_env, log, log_error_cw, truncate
 from telemetry import _TrajectoryWriter
+
+if TYPE_CHECKING:
+    from claude_agent_sdk.types import SystemPromptPreset
 
 
 def _screened_text(value: Any) -> str:
@@ -392,19 +395,15 @@ def _resolve_setting_sources(config: TaskConfig) -> list[Literal["user", "projec
     """Which on-disk Claude Code settings the CLI may load for this task.
 
     A task with a cloned repo loads ``["project"]`` so the repo's own
-    ``.claude/`` config is honored. A task with no repo loads nothing —
+    ``.claude/`` config is honored. A task without a checkout loads nothing —
     defense-in-depth that also stops a stray on-disk skill (e.g. one that spawns
     a background Workflow) from being reachable. Kept as a named helper so the
     policy is unit-testable without driving the SDK.
 
-    Keys on ``repo_url`` (repo presence), NOT ``requires_repo`` (a static
-    workflow property): a repo-optional workflow given a repo takes the
-    repo-bound clone path (``pipeline.py`` gates on ``not requires_repo and not
-    repo_url``), so keying on ``requires_repo`` would clone the repo but drop
-    its ``.claude/`` config. Mirrors ``create-task-core.ts`` keying
-    ``branch_name`` on repo presence for the same reason.
+    A supplied repository can be context only. Load project settings only
+    when the workflow starts Claude in a managed checkout.
     """
-    return ["project"] if config.repo_url else []
+    return ["project"] if config.requires_repo else []
 
 
 #: Timeout (seconds) for the ``claude --version`` diagnostic probe.
@@ -582,13 +581,20 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
     # the URL is unset or the SDK is unavailable.
     _register_gateway_server(mcp_servers)
 
+    if config.requires_repo:
+        sdk_prompt: str | SystemPromptPreset = {
+            "type": "preset",
+            "preset": "claude_code",
+            "append": system_prompt,
+        }
+    else:
+        # No platform checkout creates the task directory for this workflow.
+        os.makedirs(cwd, exist_ok=True)
+        sdk_prompt = system_prompt
+
     options = ClaudeAgentOptions(
         model=config.anthropic_model,
-        system_prompt=(
-            {"type": "preset", "preset": "claude_code", "append": system_prompt}
-            if config.requires_repo
-            else system_prompt
-        ),
+        system_prompt=sdk_prompt,
         allowed_tools=allowed_tools,
         # Hard surface lock (NOT allowed_tools — that is auto-approve only). Keeps
         # off-session/defer vectors out of the model's context even under

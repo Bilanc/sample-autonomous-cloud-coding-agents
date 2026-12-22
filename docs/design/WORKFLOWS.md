@@ -372,7 +372,7 @@ So a submission with no `workflow_ref` lands on the repo default or the platform
 
 ### The default workflow (`default/agent-v1`)
 
-The platform ships one minimal fallback workflow: **run the user's request through the agent and deliver the result, with no assumptions about repos, PRs, or builds.** It is the safe lowest-common-denominator when no other workflow is selected.
+The platform ships one minimal fallback workflow: **run the user's request through the agent and deliver the result, with no assumptions about repos, PRs, or builds.** The agent decides which repositories to clone and opens any requested pull requests itself.
 
 ```yaml
 id: default/agent-v1
@@ -388,7 +388,7 @@ hydration:
   sources: [task_description, attachments, memory]
 agent_config:
   tier: standard
-  allowed_tools: [Read, Glob, Grep, WebFetch]   # conservative; no Bash/Write/Edit by default
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, WebFetch]
   cedar_policy_modules: [builtin/hard_deny, builtin/soft_deny]
 repo_config:
   discover: false
@@ -403,9 +403,9 @@ promotion_gate: { requires: [tests:agent/default] }
 status: production
 ```
 
-Design choices, deliberately conservative because this runs when *nothing* was specified:
+How it works
 
-- **`requires_repo: false`, `tier: standard`, a read-leaning tool set** (`Read/Glob/Grep/WebFetch`, no `Bash`/`Write`/`Edit`). The default must not silently mutate a filesystem or push code on a submission that never asked for it; a caller who wants coding selects (or maps to) a coding workflow. `builtin/soft_deny` is still mandatory (it's `read_only:false` so a future tool addition stays gated).
+- **Repositories are optional.** A supplied repository appears in the task context. The agent can clone one or more repositories in its task directory using the standard coding tools and Cedar policies. ABCA skips checkout, build, automatic commits and pull-request creation. An answer alone can complete the task.
 - **One agentic step, deliver via `s3_and_comment`** (primary outcome `artifact`). The S3 upload to `artifacts/{task_id}/` is the always-retrievable deliverable — the default often runs for `api`-origin tasks that have no notification channel — while the comment milestone is recorded for the event stream (external-channel rendering of `delivered_comment` is not yet wired; see [Open questions](#open-questions) #2).
 - **Reached only by the resolution fallback** — it is the last rung of the [resolution ladder](#replacing-task-types), used when no `workflow_ref` and no Blueprint default apply.
 - It is a real, governed, promotion-gated workflow like any other (not a hardcoded escape hatch), so its behavior is auditable and overridable per-repo via the Blueprint default.

@@ -474,7 +474,7 @@ def _handle_run_agent(step: Step, ctx: StepContext) -> StepOutcome:
             "hydrate_context step (or caller) built ctx.system_prompt."
         )
 
-    cwd = ctx.setup.repo_dir if ctx.setup else AGENT_WORKSPACE
+    cwd = ctx.setup.repo_dir if ctx.setup else f"{AGENT_WORKSPACE}/{ctx.config.task_id}"
     result = asyncio.run(
         run_agent(
             ctx.user_prompt,

@@ -423,7 +423,7 @@ class TestRepoSetup:
         assert setup.repo_dir == "/workspace/abc"
         assert setup.branch == "bgagent/abc/fix"
         assert setup.notes == []
-        assert setup.build_before is True
+        assert setup.build_before is None
         assert setup.default_branch == "main"
 
     def test_frozen(self):

@@ -284,12 +284,11 @@ class TestBuildAndLintCommands:
 
     def test_initial_build_is_not_claimed_for_a_read_only_task(self):
         # setup_repo skips the build and lint baseline of a read-only workflow and
-        # says so in a note: the prompt points at the notes instead of stating
-        # that the two commands ran.
+        # records the skip in the setup notes.
         skipped = "Read-only workflow: skipped pre-agent build/lint baseline (planning only)"
         prompt = self._prompt("coding/pr-review-v1", notes=(skipped,), read_only=True)
         assert "already been run" not in prompt
-        assert "Whether each ran before you started" in prompt
+        assert "The platform builds" not in prompt
         assert f"### Setup results\n\n- {skipped}\n" in prompt
 
 

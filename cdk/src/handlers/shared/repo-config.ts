@@ -47,10 +47,8 @@ export interface RepoConfig {
   readonly github_token_secret_arn?: string;
   readonly poll_interval_ms?: number;
   /**
-   * Per-repo build/lint verification commands (#1 build-gate fix). The agent
-   * runs these to gate build/lint regressions before opening a PR; default to
-   * ``mise run build`` / ``mise run lint`` when unset. Set for non-mise repos
-   * (e.g. ``npm run build``) so build-regression gating actually works.
+   * Build and lint commands shown to the agent. The workflow determines
+   * whether the platform also runs a build.
    */
   readonly build_command?: string;
   readonly lint_command?: string;

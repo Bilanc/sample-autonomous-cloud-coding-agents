@@ -856,9 +856,7 @@ export async function hydrateAndTransition(task: TaskRecord, blueprintConfig?: B
     ...(task.trace === true && { trace: true }),
     ...(blueprintConfig?.model_id && { model_id: blueprintConfig.model_id }),
     ...(blueprintConfig?.system_prompt_overrides && { system_prompt_overrides: blueprintConfig.system_prompt_overrides }),
-    // Per-repo build/lint verification commands. Absent → agent defaults
-    // to ``mise run build`` / ``mise run lint``. Set for non-mise repos so
-    // build-regression gating actually runs the repo's real command.
+    // Without overrides, the agent prompt names the default mise commands.
     ...(blueprintConfig?.build_command && { build_command: blueprintConfig.build_command }),
     ...(blueprintConfig?.lint_command && { lint_command: blueprintConfig.lint_command }),
     // cedarText is inline blueprint policies ++ resolved registry

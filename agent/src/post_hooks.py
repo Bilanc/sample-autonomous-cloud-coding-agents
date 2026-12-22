@@ -677,7 +677,7 @@ def ensure_pr(
     Returns the PR URL, or None if there are no commits beyond the default
     branch or PR creation failed. ``build_passed`` and ``lint_passed`` control
     the verification status shown in the PR body; ``build_passed`` is None when
-    the build command could not run, and the body then says so instead of PASS.
+    no build ran, whether the step was omitted or the command was unavailable.
     """
     repo_dir = setup.repo_dir
     branch = setup.branch
@@ -773,8 +773,7 @@ def ensure_pr(
     elif config.task_description:
         task_source = f"**Task:** {config.task_description}\n\n"
 
-    # None: the build command could not run (exit 127, no such task), so nothing was built.
-    build_statuses = {True: "PASS", False: "FAIL", None: "NOT RUN (command could not run)"}
+    build_statuses = {True: "PASS", False: "FAIL", None: "NOT RUN"}
     build_status = build_statuses[build_passed]
     lint_status = "PASS" if lint_passed else "FAIL"
     # Show the actual commands run (default mise), not a hardcoded label.

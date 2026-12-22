@@ -168,11 +168,7 @@ class TaskConfig(BaseModel):
     dry_run: bool = False
     max_budget_usd: float | None = None
     system_prompt_overrides: str = ""
-    # Per-repo build/lint verification commands. When set (from the blueprint,
-    # via the payload), the agent runs these instead of the hardcoded
-    # ``mise run build`` / ``mise run lint`` to gate build/lint regressions.
-    # Empty → default to mise. Set for non-mise repos (e.g. ``npm run build``) so
-    # gating actually runs the repo's real command.
+    # The prompt names these commands even when the workflow leaves builds to the agent.
     build_command: str = ""
     lint_command: str = ""
     # The pinned workflow this task runs ({"id", "version"}), resolved at the
@@ -189,6 +185,8 @@ class TaskConfig(BaseModel):
     # hard-deny Write/Edit rules fire for *any* read-only workflow, and drives the
     # runner's allowed_tools tightening.
     read_only: bool = False
+    # Both the baseline and the post-agent build require a declared verify_build step.
+    has_build_step: bool = False
     # The SDK tool surface for this task, from the resolved workflow's
     # ``agent_config.allowed_tools``. This is the second enforcement layer
     # alongside ``read_only``: ``run_agent`` passes it to
@@ -317,7 +315,7 @@ class RepoSetup(BaseModel):
     repo_dir: str
     branch: str
     notes: list[str] = []
-    build_before: bool = True
+    build_before: bool | None = None
     lint_before: bool = True
     default_branch: str = "main"
     # True when the build verification command is INERT — it could not run

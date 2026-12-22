@@ -7,22 +7,17 @@ gating. These tests pin:
 
 - ``gate: strict`` fails the task on a build regression on the coding lane
   (and ``informational`` never gates) — end-to-end through ``run_task``.
-- The three shipped coding workflows keep their exact pre-#301 effective
-  gating: inline verdict == runner verdict == legacy verdict for the
-  ``regression_only`` and ``read_only`` cases.
+- Shipped workflows let the agent choose when to build.
 """
 
 from __future__ import annotations
 
-from typing import ClassVar
 from unittest.mock import MagicMock, patch
-
-import pytest
 
 from models import AgentResult, RepoSetup
 from pipeline import _apply_post_hook_gates
 from post_hooks import VerifyOutcome
-from workflow import Workflow, gate_status, load_workflow
+from workflow import Workflow
 
 
 def _workflow(steps: list[dict], **over) -> Workflow:
@@ -205,91 +200,20 @@ class TestApplyPostHookGates:
             lint_before=True,
         )
 
-    def test_workflow_none_falls_back_to_legacy(self):
-        # Post-hook reload failed: build keeps legacy regression-only gating,
-        # lint never gates — a corrupt file cannot strand the agent's work.
-        assert not _apply_post_hook_gates(
+    def test_missing_workflow_does_not_introduce_a_build_gate(self):
+        # Given a workflow that could not be loaded after the agent ran
+        # When the pipeline determines the final status
+        ok = _apply_post_hook_gates(
             None,
             read_only=False,
-            build_passed=False,
-            lint_passed=True,
-            build_before=True,
-            lint_before=True,
-        )
-        assert _apply_post_hook_gates(
-            None,
-            read_only=False,
-            build_passed=False,
-            lint_passed=False,
-            build_before=False,
-            lint_before=True,
-        )
-
-
-class TestShippedWorkflowParity:
-    """Lock: no behavior change for the three shipped coding workflows.
-
-    For every (build_passed, build_before) combination, the inline verdict
-    (``_apply_post_hook_gates``), the runner verdict (``gate_status`` on the
-    declared step), and the legacy pre-#301 inline logic must agree.
-    """
-
-    SHIPPED: ClassVar[list[str]] = [
-        "coding/new-task-v1",
-        "coding/pr-iteration-v1",
-        "coding/pr-review-v1",
-    ]
-
-    @staticmethod
-    def _legacy_build_ok(*, read_only: bool, build_passed: bool, build_before: bool) -> bool:
-        # The pre-#301 inline logic, verbatim.
-        if read_only:
-            return True
-        return build_passed or not build_before
-
-    @pytest.mark.parametrize("workflow_id", SHIPPED)
-    @pytest.mark.parametrize("build_passed", [True, False])
-    @pytest.mark.parametrize("build_before", [True, False])
-    def test_inline_runner_and_legacy_verdicts_match(self, workflow_id, build_passed, build_before):
-        wf = load_workflow(workflow_id)
-        build_step = next(s for s in wf.steps if s.kind == "verify_build")
-
-        inline_ok = _apply_post_hook_gates(
-            wf,
-            read_only=wf.read_only,
-            build_passed=build_passed,
-            lint_passed=True,
-            build_before=build_before,
-            lint_before=True,
-        )
-        runner_ok = (
-            gate_status(
-                passed=build_passed,
-                gate=build_step.gate,
-                read_only=wf.read_only,
-                was_passing_before=build_before,
-            )
-            == "succeeded"
-        )
-        legacy_ok = self._legacy_build_ok(
-            read_only=wf.read_only, build_passed=build_passed, build_before=build_before
-        )
-        assert inline_ok == runner_ok == legacy_ok
-
-    @pytest.mark.parametrize("workflow_id", SHIPPED)
-    def test_lint_failure_never_gates_shipped_workflows(self, workflow_id):
-        # None of the shipped coding workflows declare verify_lint, so a lint
-        # failure must not gate — exactly the legacy behavior.
-        wf = load_workflow(workflow_id)
-        assert all(s.kind != "verify_lint" for s in wf.steps)
-        assert _apply_post_hook_gates(
-            wf,
-            read_only=wf.read_only,
-            build_passed=True,
+            build_passed=None,
             lint_passed=False,
             build_before=True,
             lint_before=True,
         )
+
+        # Then there is no implicit build or lint gate
+        assert ok
 
 
 class TestRunTaskHonorsGate:
@@ -384,10 +308,8 @@ class TestRunTaskHonorsGate:
         mock_ensure_pr.assert_called_once()
 
     def test_read_only_workflow_survives_a_build_killed_by_the_host(self, monkeypatch):
-        # A read-only workflow never gates (WORKFLOWS.md), and pr-review declares
-        # its build informational. On ECS that build runs on the 8 GB planning
-        # task; when it is killed for memory (exit 137 -> infra_failed) the review
-        # the agent has already posted must not be reported as a failed task.
+        # A custom read-only workflow may opt into an informational build.
+        # An out-of-memory error cannot invalidate the review already posted.
         monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
         monkeypatch.setenv("AWS_REGION", "us-east-1")
         result, _ = self._run(

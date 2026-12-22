@@ -40,7 +40,6 @@ steps:
   - { kind: clone_repo,      name: setup }
   - { kind: hydrate_context, name: context }
   - { kind: run_agent,       name: restack }
-  - { kind: verify_build,    name: build, gate: regression_only }
   - { kind: ensure_pr,       name: resolve_pr, strategy: push_resolve }
 terminal_outcomes:
   primary: pr_url

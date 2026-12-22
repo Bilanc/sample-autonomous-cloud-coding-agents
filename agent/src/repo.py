@@ -902,113 +902,21 @@ def setup_repo(config: TaskConfig, progress: Any = None) -> RepoSetup:  # noqa: 
     else:
         notes.append("mise install: OK")
 
-    # Initial build (record whether the project builds before agent changes).
-    # Use the repo's configured build command (default mise run build).
     from post_hooks import (
         BUILD_VERIFY_TIMEOUT_S,
-        DEFAULT_BUILD_COMMAND,
         DEFAULT_LINT_COMMAND,
-        is_infra_failure,
         is_verify_command_inert,
         resolve_verify_argv,
     )
 
-    # A read_only workflow clones, reads/greps, and
-    # emits an artifact — it NEVER edits code, runs the post-agent build/lint
-    # gate, or opens a PR. Running the full pre-agent `mise run build` + lint
-    # baseline for it is pure waste: on a big repo that baseline is the
-    # multi-minute CI-parity build, and it will not fit the smaller memory budget
-    # provisioned for a read-only planning task (it would stall or OOM the planner
-    # before it ever reads a file). Skip both baselines for read_only and record
-    # neutral "OK" values (there is no regression to gate against — nothing gets
-    # committed). No baseline is ever compared for a read_only run, so these
-    # values are informational only.
-    build_gate_inert = False
     lint_gate_inert = False
     if config.read_only:
         log("SETUP", "Skipping build/lint baseline for read-only workflow (no build, no PR)")
         notes.append("Read-only workflow: skipped pre-agent build/lint baseline (planning only)")
-        build_before = True
+        build_before, build_gate_inert = None, False
         lint_before = True
     else:
-        build_argv = resolve_verify_argv(config.build_command, DEFAULT_BUILD_COMMAND)
-        build_cmd_str = " ".join(build_argv)
-        log("SETUP", f"Running initial build ({build_cmd_str})...")
-        # Use the same generous wall-clock ceiling as the POST-agent gate
-        # (BUILD_VERIFY_TIMEOUT_S, 30min) — NOT run_cmd's 600s default — and GUARD
-        # the timeout. A heavy CI-parity baseline build (install + compile + full
-        # test suite + synth) legitimately runs longer than 10min; at 600s it
-        # would raise TimeoutExpired here (this call had no try/except) and crash
-        # the whole task BEFORE the agent ever ran, so the issue got no PR and sat
-        # in Backlog — indistinguishable from a real failure. The baseline is only
-        # informational (it seeds regression gating); a timeout means "no usable
-        # baseline", NOT "the agent broke it", so we treat it as no-known-regression
-        # and let the run proceed. The post-agent gate re-runs the build with the
-        # same ceiling and surfaces an honest "timed out" if it's genuinely too slow.
-        try:
-            result = _run_baseline(build_argv, "verify-build-pre", repo_dir)
-        except subprocess.TimeoutExpired:
-            log(
-                "WARN",
-                f"Initial build ({build_cmd_str}) did not finish within "
-                f"{BUILD_VERIFY_TIMEOUT_S}s — skipping baseline (not a regression)",
-            )
-            notes.append(
-                f"Initial build ({build_cmd_str}) did not finish within "
-                f"{BUILD_VERIFY_TIMEOUT_S}s — baseline skipped (not treated as a regression)"
-            )
-            build_before = True
-        else:
-            if result.returncode != 0 and is_infra_failure(result.returncode, result.stderr):
-                # An ENVIRONMENT fault (OOM / exit 137 / out of disk) means the
-                # baseline build was KILLED, not that the code is broken. Treat it
-                # exactly like the timeout case above: there is NO usable baseline,
-                # so record no-known-regression (build_before=True) rather than the
-                # false "the project was already broken" (build_before=False).
-                #
-                # This was a real failure mode: several heavy CI-parity builds
-                # shared one host, the baseline was OOM-killed (exit 137), and the
-                # generic non-zero branch below mislabeled it build_before=False.
-                # That false "already red" flag then told the regression gate
-                # "red-before → red-after isn't the agent's fault → ✅" AND flowed
-                # into the orchestration gate as a node failure — for a task that
-                # GitHub built green. The post-agent gate already had this OOM
-                # check (is_infra_failure); the pre-agent baseline was missing it.
-                log(
-                    "WARN",
-                    f"Initial build ({build_cmd_str}) was KILLED by an environment "
-                    f"fault (exit {result.returncode}: out of memory/disk) — no usable "
-                    "baseline, treating as no-known-regression (not 'already broken')",
-                )
-                notes.append(
-                    f"Initial build ({build_cmd_str}) hit an environment fault "
-                    f"(exit {result.returncode}: out of memory/disk) before agent "
-                    "changes — baseline skipped (not treated as a regression)"
-                )
-                build_before = True
-            elif result.returncode != 0:
-                note = f"Initial build ({build_cmd_str}) FAILED before agent changes"
-                notes.append(note)
-                build_before = False
-                # If the build command could not RUN (no task / not found) AND no
-                # explicit build_command was configured, build-regression gating is
-                # INERT — flag it so the agent warns on the PR rather than silently
-                # passing every task. A configured command that fails to run is the
-                # operator's typo, not the silent-default trap, so only flag the
-                # unconfigured (mise-default) case.
-                if not config.build_command and is_verify_command_inert(
-                    result.returncode, result.stderr
-                ):
-                    build_gate_inert = True
-                    notes.append(
-                        "⚠️ Build-regression gating is INERT: no runnable `mise run build` task "
-                        "in this repo and no build command configured. A change that breaks the "
-                        "build will still report success. Set pipeline.buildCommand in the repo's "
-                        "blueprint (e.g. 'npm run build') to enable gating."
-                    )
-            else:
-                notes.append(f"Initial build ({build_cmd_str}): OK")
-                build_before = True
+        build_before, build_gate_inert = _build_baseline(config, repo_dir, notes)
 
         # Initial lint baseline (record whether lint passes before agent changes)
         lint_argv = resolve_verify_argv(config.lint_command, DEFAULT_LINT_COMMAND)
@@ -1100,6 +1008,63 @@ def setup_repo(config: TaskConfig, progress: Any = None) -> RepoSetup:  # noqa: 
         lint_gate_inert=lint_gate_inert,
         head_sha_before=head_sha_before,
     )
+
+
+def _build_baseline(
+    config: TaskConfig, repo_dir: str, notes: list[str]
+) -> tuple[bool | None, bool]:
+    """Return the baseline verdict and whether the default command was unavailable."""
+    # The Blueprint names a command for the agent. Only a workflow with a
+    # verification step needs the platform to run it before the agent starts.
+    if not config.has_build_step:
+        return None, False
+
+    from post_hooks import (
+        BUILD_VERIFY_TIMEOUT_S,
+        DEFAULT_BUILD_COMMAND,
+        is_infra_failure,
+        is_verify_command_inert,
+        resolve_verify_argv,
+    )
+
+    argv = resolve_verify_argv(config.build_command, DEFAULT_BUILD_COMMAND)
+    command = " ".join(argv)
+    log("SETUP", f"Running initial build ({command})...")
+    # Preserve the conservative default when the baseline times out or the host
+    # kills it. A later failure cannot be dismissed as a pre-existing problem.
+    try:
+        result = _run_baseline(argv, "verify-build-pre", repo_dir)
+    except subprocess.TimeoutExpired:
+        notes.append(
+            f"Initial build ({command}) did not finish within "
+            f"{BUILD_VERIFY_TIMEOUT_S}s — baseline skipped (not treated as a regression)"
+        )
+        log("WARN", notes[-1])
+        return True, False
+    if result.returncode == 0:
+        notes.append(f"Initial build ({command}): OK")
+        return True, False
+    if is_infra_failure(result.returncode, result.stderr):
+        notes.append(
+            f"Initial build ({command}) hit an environment fault "
+            f"(exit {result.returncode}: out of memory/disk) before agent "
+            "changes — baseline skipped (not treated as a regression)"
+        )
+        log("WARN", notes[-1])
+        return True, False
+
+    notes.append(f"Initial build ({command}) FAILED before agent changes")
+    # Only the unavailable default needs a warning on the PR. A broken
+    # explicitly configured command is already visible in the setup results.
+    inert = not config.build_command and is_verify_command_inert(result.returncode, result.stderr)
+    if inert:
+        notes.append(
+            "⚠️ Build-regression gating is INERT: no runnable `mise run build` task "
+            "in this repo and no build command configured. A change that breaks the "
+            "build will still report success. Set pipeline.buildCommand in the repo's "
+            "blueprint (e.g. 'npm run build') to enable gating."
+        )
+    return False, inert
 
 
 def _merge_predecessor_branch(repo_dir: str, pred_branch: str, notes: list[str]) -> None:

@@ -143,8 +143,7 @@ class TestTaskFieldsReachWhatUsesThem:
         run = _run_task(hydrated_context={"user_prompt": "Fix the login page"}, **fields)
 
         assert {name: getattr(run.config, name) for name in fields} == fields
-        # The repository setup, which branches the task off its predecessor and
-        # runs the baseline build, works from the same configuration.
+        # The repository setup and agent share this configuration.
         assert run.setup_repo.call_args.args[0] is run.config
 
     def test_instructions_of_the_blueprint_are_in_the_system_prompt(self):
@@ -154,11 +153,20 @@ class TestTaskFieldsReachWhatUsesThem:
 
         assert "Always run the linter." in run.system_prompt
 
-    def test_build_and_lint_gates_run_the_commands_of_the_blueprint(self):
-        run = _run_task(build_command="npm run build", lint_command="npm run lint")
+    def test_blueprint_build_command_is_available_to_the_agent_without_a_build_step(self):
+        # Given a repository with both commands configured
+        build_command = "npm run build"
+        lint_command = "npm run lint"
 
-        run.verify_build.assert_called_once_with(_CLONE, "npm run build")
-        run.verify_lint.assert_called_once_with(_CLONE, "npm run lint")
+        # When the default coding workflow completes
+        run = _run_task(build_command=build_command, lint_command=lint_command)
+
+        # Then the agent can choose to build and the platform records no build verdict
+        assert build_command in run.system_prompt
+        run.verify_build.assert_not_called()
+        assert run.result["build_passed"] is None
+        assert run.ensure_pr.call_args.args[2] is None
+        run.verify_lint.assert_called_once_with(_CLONE, lint_command)
 
 
 class TestAttachmentsOfATaskWithARepository:
@@ -218,7 +226,7 @@ class TestWhichRunsAreHeldForInput:
     def test_task_whose_agent_asked_nothing_is_not_held(self):
         run = _run_task(_agent_succeeded(result_text="The login page caches its queries now."))
 
-        run.verify_build.assert_called_once()
+        run.verify_build.assert_not_called()
         run.ensure_pr.assert_called_once()
 
     def test_iteration_on_a_pull_request_is_not_held(self):
@@ -231,7 +239,7 @@ class TestWhichRunsAreHeldForInput:
             pr_number="7",
         )
 
-        run.verify_build.assert_called_once()
+        run.verify_build.assert_not_called()
         run.ensure_pr.assert_called_once()
 
 
@@ -261,6 +269,7 @@ class TestPostHooksOfAPullRequestTask:
 
 
 class TestBuildThatRanIntoItsTimeLimit:
+    @pytest.mark.usefixtures("workflow_with_build_step")
     def test_task_fails_with_the_timeout_marker(self):
         # The build was killed at its time limit, which is not a failed build. The
         # platform tells the two apart by this marker in the task's error.
@@ -304,6 +313,7 @@ class TestWhatIsWrittenToMemory:
         assert run.result["memory_written"] is True
 
 
+@pytest.mark.usefixtures("workflow_with_build_step")
 class TestHowAFinishedTaskIsRecorded:
     """The terminal write is the record of the task: the API and the notifications
     read its status from it, the budget roll-up its cost."""

@@ -493,14 +493,7 @@ class TestStackedChildWithRealGit:
         assert setup.default_branch == "trunk"
 
 
-class TestReadOnlyBaselineSkip:
-    """ECS rightsized planning: a read_only workflow (coding/pr-review-v1)
-    never edits code, runs the post-agent gate, or opens a PR, so the pre-agent
-    build + lint baseline is pure waste — and on a big repo the full CI-parity
-    `mise run build` won't fit the 8 GB read-only planning task def (it would
-    stall/OOM before the planner reads a file). setup_repo must skip both
-    baselines for read_only and still return neutral OK values."""
-
+class TestBaselineSelection:
     def test_read_only_skips_build_and_lint_baseline(self, monkeypatch):
         fake = _fake_run_cmd()
         _patch_common(monkeypatch, fake)
@@ -515,26 +508,25 @@ class TestReadOnlyBaselineSkip:
         # But the clone/branch/mise-install setup still happens.
         assert "clone" in labels
         assert "mise-install" in labels
-        # Neutral OK baselines (nothing gets committed, so nothing to gate).
-        assert setup.build_before is True
+        assert setup.build_before is None
         assert setup.lint_before is True
         assert setup.build_gate_inert is False
         assert setup.lint_gate_inert is False
         assert any("Read-only workflow" in n for n in setup.notes)
 
-    def test_non_read_only_still_runs_build_and_lint_baseline(self, monkeypatch):
-        # Regression guard: the default (write) workflow must still run both
-        # baselines — the skip is gated strictly on read_only.
+    def test_build_command_alone_does_not_start_a_baseline(self, monkeypatch):
+        # Given a writable repository with a build command and no verification step
         fake = _fake_run_cmd()
         _patch_common(monkeypatch, fake)
         monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
 
-        setup = repo.setup_repo(_config(read_only=False))
+        # When setup prepares the workspace
+        setup = repo.setup_repo(_config(build_command="npm run build"))
 
-        labels = fake.labels()
-        assert "verify-build-pre" in labels
-        assert "verify-lint-pre" in labels
-        assert setup.build_before is True  # fake run_cmd returns rc 0
+        # Then lint still runs and no build result is recorded
+        assert "verify-build-pre" not in fake.labels()
+        assert "verify-lint-pre" in fake.labels()
+        assert setup.build_before is None
         assert setup.lint_before is True
 
 
@@ -590,7 +582,7 @@ class TestBaselineBuildTimeout:
         monkeypatch.setattr(repo, "_assert_clone_root", lambda repo_dir: None)
         monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
 
-        repo.setup_repo(_config(read_only=False))
+        repo.setup_repo(_config(has_build_step=True))
 
         assert fake.timeout_for("verify-build-pre") == BUILD_VERIFY_TIMEOUT_S
         assert fake.timeout_for("verify-lint-pre") == BUILD_VERIFY_TIMEOUT_S
@@ -612,7 +604,7 @@ class TestBaselineBuildTimeout:
         monkeypatch.setattr(repo, "_assert_clone_root", lambda repo_dir: None)
         monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
 
-        setup = repo.setup_repo(_config(read_only=False))  # must not raise
+        setup = repo.setup_repo(_config(has_build_step=True))  # must not raise
 
         assert setup.build_before is True  # timeout → not treated as a regression
         assert setup.build_gate_inert is False
@@ -657,7 +649,7 @@ class TestBaselineBuildTimeout:
         monkeypatch.setattr(repo, "_assert_clone_root", lambda repo_dir: None)
         monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
 
-        setup = repo.setup_repo(_config(read_only=False))
+        setup = repo.setup_repo(_config(has_build_step=True))
 
         assert setup.build_before is True  # OOM → no baseline, NOT "already broken"
         assert setup.build_gate_inert is False  # an OOM kill is not an inert gate
@@ -680,7 +672,7 @@ class TestBaselineBuildTimeout:
         monkeypatch.setattr(repo, "_assert_clone_root", lambda repo_dir: None)
         monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
 
-        setup = repo.setup_repo(_config(read_only=False))
+        setup = repo.setup_repo(_config(has_build_step=True))
 
         assert setup.build_before is False  # a real red build IS the baseline
         assert any("FAILED before agent changes" in n for n in setup.notes)
@@ -705,7 +697,7 @@ class TestBaselineCommandThatCannotStart:
         monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
 
         setup = repo.setup_repo(
-            _config(build_command="gradle build", lint_command="gradle check")
+            _config(has_build_step=True, build_command="gradle build", lint_command="gradle check")
         )  # must not raise
 
         assert setup.build_before is False
@@ -724,7 +716,9 @@ class TestBaselineCommandThatCannotStart:
         monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
 
         setup = repo.setup_repo(
-            _config(build_command="npm run 'build", lint_command='npx eslint "src')
+            _config(
+                has_build_step=True, build_command="npm run 'build", lint_command='npx eslint "src'
+            )
         )  # must not raise
 
         assert fake.cmd_for("verify-build-pre") == ["bash", "-lc", "npm run 'build"]
@@ -776,7 +770,7 @@ class TestBaselineDefaultTaskMissing:
         monkeypatch.setattr(repo, "run_cmd", _answer_push_url(run_cmd))
         monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
 
-        setup = repo.setup_repo(_config())
+        setup = repo.setup_repo(_config(has_build_step=True))
 
         assert setup.build_gate_inert is True
         assert any("Build-regression gating is INERT" in n for n in setup.notes)

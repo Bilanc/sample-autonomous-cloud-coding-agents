@@ -35,8 +35,7 @@ def build_system_prompt(
     system_prompt = system_prompt.replace("{workspace}", AGENT_WORKSPACE)
     system_prompt = system_prompt.replace("{branch_name}", setup.branch)
     system_prompt = system_prompt.replace("{default_branch}", setup.default_branch)
-    # The commands setup_repo and the post-agent gate run: the Blueprint's, else
-    # the mise defaults (blank counts as unset, as in resolve_verify_argv).
+    # Show the agent the repository commands even when the workflow has no build step.
     build_command = config.build_command.strip() or DEFAULT_BUILD_COMMAND
     lint_command = config.lint_command.strip() or DEFAULT_LINT_COMMAND
     system_prompt = system_prompt.replace("{build_command}", build_command)

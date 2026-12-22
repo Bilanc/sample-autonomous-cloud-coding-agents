@@ -590,6 +590,7 @@ def build_config(
         workflow_obj = load_workflow(workflow_id)
         policy_principal = policy_principal_for(workflow_obj)
         workflow_read_only = workflow_obj.read_only
+        has_build_step = any(step.kind == "verify_build" for step in workflow_obj.steps)
         workflow_requires_repo = workflow_obj.resolved_requires_repo
         workflow_allowed_tools = list(workflow_obj.agent_config.allowed_tools)
     except WorkflowValidationError as exc:
@@ -610,6 +611,7 @@ def build_config(
         # to its built-in full surface. read_only (above, fail-closed) still drops
         # Write/Edit, so the write-deny invariant holds even on this path.
         workflow_allowed_tools = []
+        has_build_step = False
 
     errors = []
     # Repo + GitHub token are required only for repo-bound workflows; a repo-less
@@ -662,6 +664,7 @@ def build_config(
         policy_principal=policy_principal,
         read_only=workflow_read_only,
         allowed_tools=workflow_allowed_tools,
+        has_build_step=has_build_step,
         requires_repo=workflow_requires_repo,
         is_pr_workflow=is_pr_workflow,
         branch_name=branch_name,

@@ -41,7 +41,6 @@ steps:
   - { kind: clone_repo,      name: setup }
   - { kind: hydrate_context, name: context }
   - { kind: run_agent,       name: review }
-  - { kind: verify_build,    name: build, gate: informational }
   - { kind: ensure_pr,       name: resolve_pr, strategy: resolve }
 terminal_outcomes:
   primary: pr_url

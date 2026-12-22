@@ -335,18 +335,29 @@ class TestLoadWorkflowFile:
 
 class TestLoadWorkflow:
     @pytest.mark.parametrize(
-        ("workflow_id", "mode", "outcome"),
+        "workflow_id",
         [
-            ("coding/new-task-v1", "test_gated", "pr_opened"),
-            ("coding/pr-iteration-v1", "test_gated", "pr_opened"),
-            ("coding/pr-review-v1", "review_submitted", "review_published"),
+            "coding/new-task-v1",
+            "coding/pr-iteration-v1",
+            "coding/restack-v1",
+            "coding/pr-review-v1",
         ],
     )
-    def test_shipped_coding_workflow_declares_convergence(self, workflow_id, mode, outcome):
+    def test_shipped_workflows_leave_builds_to_the_agent(self, workflow_id):
+        # Given a shipped coding workflow
         workflow = load_workflow(workflow_id)
-        assert workflow.convergence is not None
-        assert workflow.convergence.mode == mode
-        assert workflow.convergence.terminal_outcomes == [outcome]
+
+        # When the platform resolves its steps
+        steps = [step.kind for step in workflow.steps]
+
+        # Then no automatic build or test gate is required
+        assert "verify_build" not in steps
+        if workflow_id == "coding/pr-review-v1":
+            assert workflow.convergence is not None
+            assert workflow.convergence.mode == "review_submitted"
+            assert workflow.convergence.terminal_outcomes == ["review_published"]
+        else:
+            assert workflow.convergence is None
 
     def test_missing_id_raises(self):
         with pytest.raises(WorkflowValidationError, match="not found"):

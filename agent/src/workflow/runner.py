@@ -535,7 +535,7 @@ def _handle_verify_build(step: Step, ctx: StepContext) -> StepOutcome:
     passed = outcome.passed
     # was_passing_before defaults True (assume green-before, so a post-agent
     # failure IS a regression) — the same conservative default pipeline.py uses.
-    was_passing_before = ctx.setup.build_before if ctx.setup else True
+    was_passing_before = ctx.setup is None or ctx.setup.build_before is not False
     status = gate_status(
         passed=passed,
         gate=step.gate,
@@ -600,13 +600,12 @@ def _handle_ensure_pr(step: Step, ctx: StepContext) -> StepOutcome:
             status="failed",
             error="ensure_pr requires a cloned repo (no clone_repo step ran)",
         )
-    build_passed = bool(ctx.artifacts.get("build_passed", True))
     lint_passed = bool(ctx.artifacts.get("lint_passed", True))
     strategy = step.strategy or "create"
     pr_url = ensure_pr(
         ctx.config,
         ctx.setup,
-        build_passed,
+        ctx.artifacts.get("build_passed"),
         lint_passed,
         agent_result=ctx.agent_result,
         strategy=strategy,

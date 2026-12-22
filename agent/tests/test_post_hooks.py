@@ -447,10 +447,7 @@ class TestEnsurePrCreate:
         create_cmd = run_cmd.cmd_for("create-pr")
         assert create_cmd is not None
         body = create_cmd[create_cmd.index("--body") + 1]
-        assert (
-            "- `yarn install && yarn build` (post-agent): **NOT RUN (command could not run)**"
-            in body
-        )
+        assert "- `yarn install && yarn build` (post-agent): **NOT RUN**" in body
         assert "- `mise run lint` (post-agent): **PASS**" in body
 
     def test_returns_none_when_pr_creation_fails(self, monkeypatch):

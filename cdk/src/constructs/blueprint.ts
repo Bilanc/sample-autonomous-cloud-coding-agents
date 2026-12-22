@@ -162,23 +162,14 @@ export interface BlueprintProps {
     readonly pollIntervalMs?: number;
 
     /**
-     * Command the agent runs to BUILD/verify the repo before opening a PR
-     * (and as the pre-change baseline). Drives build-regression gating: if
-     * the repo built green before the agent's change and fails after, the
-     * task fails. Defaults to ``mise run build`` when unset.
-     *
-     * Set this for repos that do NOT use mise (e.g. ``'npm run build'``,
-     * ``'gradle build'``, ``'make'``). Without a runnable build command,
-     * build-regression gating is INERT — a change that breaks the build
-     * still reports success (the agent emits a one-time warning on the PR).
-     * Runs in the agent's cloud container against the cloned repo; this is a
-     * compile/test verification, NOT a deployment.
+     * Build command shown to the agent, defaulting to ``mise run build``.
+     * Automatic platform builds require an explicit ``verify_build`` workflow step.
      */
     readonly buildCommand?: string;
 
     /**
      * Command the agent runs to LINT the repo (advisory gate). Defaults to
-     * ``mise run lint`` when unset. Same semantics as ``buildCommand``.
+     * ``mise run lint`` when unset.
      */
     readonly lintCommand?: string;
   };

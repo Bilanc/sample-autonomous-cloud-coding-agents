@@ -1,6 +1,6 @@
 # The migrated `new_task` task type: implement a GitHub issue or free-text task
-# and open a pull request. This is the heavyweight coding path — clone, build,
-# open-PR — selected explicitly via workflow_ref (or the new_task → coding/new-task-v1
+# and open a pull request. This workflow is selected explicitly via
+# workflow_ref (or the new_task → coding/new-task-v1
 # caller migration mapping), never reached by the resolution fallback.
 #
 # See docs/design/WORKFLOWS.md §"Example: shipped coding workflow (new_task)".
@@ -40,14 +40,9 @@ steps:
   - { kind: clone_repo,      name: setup }
   - { kind: hydrate_context, name: context }
   - { kind: run_agent,       name: implement }
-  - { kind: verify_build,    name: build, gate: regression_only }
   - { kind: ensure_pr,       name: open_pr, strategy: create }
 terminal_outcomes:
   primary: pr_url
-convergence:
-  mode: test_gated
-  required_sensors: [verify_build]
-  terminal_outcomes: [pr_opened]
 promotion_gate:
   # Concrete test target now; becomes eval:new_task once #236 lands.
   requires: [tests:agent/new_task]

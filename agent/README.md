@@ -393,14 +393,14 @@ Both modes use the same pipeline. The coding workflows are `new_task`, `pr_itera
 1. **Config validation** — checks required parameters
 2. **Context hydration** — fetches the GitHub issue (title, body, comments) if an issue number is provided; for `pr_iteration` and `pr_review`, fetches PR context (diff, description, review comments)
 3. **Prompt assembly** — combines the system prompt (behavioral contract, selected by task type from `prompts/`) with the issue/PR context and task description
-4. **Deterministic pre-hooks** — clones repo, creates or checks out branch, configures git auth, runs `mise trust`, `mise install`, `mise run build`, and `mise run lint`
-5. **Agent execution** — invokes the Claude Agent SDK via the `ClaudeSDKClient` class (connect/query/receive_response pattern) in unattended mode. The prompt describes the intended outcome for each coding workflow.
+4. **Deterministic pre-hooks** — clones repo, creates or checks out branch, configures git auth, runs `mise trust` and `mise install`, and records a lint baseline for writable workflows
+5. **Agent execution** — invokes the Claude Agent SDK via the `ClaudeSDKClient` class (connect/query/receive_response pattern) in unattended mode. The prompt names the repository’s build command so the agent can run it when useful.
    - **`new_task`** delivers changes in a pull request against the supplied base or asks for clarification.
    - **`pr_iteration`** answers questions without a commit or updates the existing branch and replies to review threads.
    - **`pr_review`** posts findings in one `COMMENT` review and adds a summary without changing the code.
    - **`restack`** incorporates updated predecessor changes into the existing PR branch.
-6. **Deterministic post-hooks** — verifies `mise run build` and `mise run lint`, ensures a PR exists (creates one if the agent did not). For `pr_review`, build status is informational only and the commit/push steps are skipped.
-7. **Status resolution** — `_resolve_overall_task_status()` maps the agent outcome (success/end_turn/error/unknown) and build gate into a final task status. `agent_status=unknown` (SDK stream ended without a ResultMessage) always fails — success is never inferred from PR or build alone. If a post-hook raises after the agent ran, `_chain_prior_agent_error()` preserves the agent-layer error so it is not masked by the later exception.
+6. **Deterministic post-hooks** — checks lint and ensures a PR exists. The shipped workflows leave builds to the agent. Only workflows declaring `verify_build` run a platform build. For `pr_review`, the commit and push steps are skipped.
+7. **Status resolution** — `_resolve_overall_task_status()` maps the agent outcome (success/end_turn/error/unknown) and any declared verification gates into a final task status. `agent_status=unknown` (SDK stream ended without a ResultMessage) always fails — success is never inferred from PR or build alone. If a post-hook raises after the agent ran, `_chain_prior_agent_error()` preserves the agent-layer error so it is not masked by the later exception.
 8. **Metrics** — returns duration, disk usage, turn count, cost, and PR URL
 
 ### Commit trailers
@@ -471,7 +471,7 @@ agent/
 │   ├── hooks.py         PreToolUse hook callback for Cedar policy enforcement (Claude Agent SDK hooks)
 │   ├── policy.py        Cedar policy engine — in-process cedarpy evaluation, fail-closed, deny-list model
 │   ├── post_hooks.py    Deterministic post-hooks: ensure_committed, ensure_pushed, ensure_pr, verify_build, verify_lint
-│   ├── repo.py          Repository setup: clone, branch, git auth, mise trust/install/build/lint
+│   ├── repo.py          Repository setup: clone, branch, git auth, mise trust/install, baselines
 │   ├── shell.py         Shell utilities: log(), run_cmd(), redact_secrets(), slugify(), truncate()
 │   ├── telemetry.py     Metrics, disk usage, trajectory writer (_TrajectoryWriter with write_policy_decision)
 │   ├── server.py        FastAPI — async /invocations (background thread), /ping health check, MicroVM /ready + /run lifecycle hooks, heartbeat daemon; OTEL session correlation

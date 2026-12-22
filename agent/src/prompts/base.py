@@ -8,7 +8,7 @@ Placeholders replaced at runtime by entrypoint.py:
   {default_branch}    — Repository default branch (e.g. main, master)
   {build_command}     — Build command of the repository (the Blueprint's, else mise run build)
   {lint_command}      — Lint command of the repository (the Blueprint's, else mise run lint)
-  {setup_notes}       — Results of mise install and initial build
+  {setup_notes}       — Results of repository setup
   {workflow}          — Task-specific objective and constraints (injected by __init__.py)
 """
 
@@ -31,9 +31,7 @@ discarded as lost work. If you ever find yourself outside `{workspace}/{task_id}
 - Git is configured and authenticated — `git push` works without extra setup.
 - The `gh` CLI is pre-installed and authenticated via GH_TOKEN.
 - Dependencies have been installed via `mise install`.
-- The platform builds this repository with `{build_command}` and lints it with \
-`{lint_command}`. Whether each ran before you started, and with what result, is \
-recorded under "Setup results" below.
+- Run `{build_command}` when you need to verify the build. The lint command is `{lint_command}`.
 
 ### Setup results
 

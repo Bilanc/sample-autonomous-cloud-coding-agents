@@ -1205,6 +1205,7 @@ class TestCancelSkipsPostHooks:
     @patch("pipeline.discover_project_config")
     @patch("repo.setup_repo")
     @patch("pipeline.task_span")
+    @pytest.mark.usefixtures("workflow_with_build_step")
     def test_jira_card_not_moved_to_in_review_on_build_failure(
         self,
         mock_task_span,
@@ -1269,7 +1270,7 @@ class TestCancelSkipsPostHooks:
     @patch("pipeline.discover_project_config")
     @patch("repo.setup_repo")
     @patch("pipeline.task_span")
-    def test_jira_card_moved_to_in_review_on_build_success(
+    def test_jira_card_moved_to_in_review_without_build_step(
         self,
         mock_task_span,
         mock_setup_repo,
@@ -1278,7 +1279,7 @@ class TestCancelSkipsPostHooks:
         mock_run_agent,
         monkeypatch,
     ):
-        """The positive twin: a PASSING build DOES move the Jira card to In Review."""
+        """A workflow without a build step still moves the Jira card to In Review."""
         monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
         monkeypatch.setenv("AWS_REGION", "us-east-1")
         mock_setup_repo.return_value = RepoSetup(
@@ -2234,6 +2235,7 @@ class TestTraceCrashPath:
     @patch("repo.setup_repo")
     @patch("pipeline.task_span")
     @patch("pipeline.task_state")
+    @pytest.mark.usefixtures("workflow_with_build_step")
     def test_crash_path_uploads_trace_and_threads_uri(
         self,
         mock_task_state,
@@ -2314,6 +2316,7 @@ class TestTraceCrashPath:
     @patch("repo.setup_repo")
     @patch("pipeline.task_span")
     @patch("pipeline.task_state")
+    @pytest.mark.usefixtures("workflow_with_build_step")
     def test_crash_path_upload_exception_does_not_mask_original_error(
         self,
         mock_task_state,
@@ -2688,6 +2691,7 @@ def _agent_succeeded(**fields) -> AgentResult:
     return AgentResult(status="success", turns=1, cost_usd=0.01, num_turns=1, **fields)
 
 
+@pytest.mark.usefixtures("workflow_with_build_step")
 class TestInertBuildIsNotReportedAsPassed:
     """A post-agent build whose command could not run (exit 127, no such task) does
     not gate the task, but nothing was built: neither the pull request nor the task
@@ -2758,6 +2762,7 @@ class TestTurnsCompletedCountsTheAnswers:
         assert run.result["turns_completed"] == 11
 
 
+@pytest.mark.usefixtures("workflow_with_build_step")
 class TestEpisodeRecordsHowTheTaskEnded:
     """The episode written to the repository's memory is handed to later tasks on
     that repository as a past episode. It has to carry the verdict the task record
@@ -2847,11 +2852,7 @@ class TestHoldForInput:
 
 
 class TestStepMilestonesOfThePostHooks:
-    """The workflow runner announces each step it runs (``step:<name>:start``, then
-    the step's status), but on the repo lane it runs the agent step only: the build
-    and the pull request are inline post-hooks. The pipeline announces those two
-    itself, under the names the workflow gives them. The console takes its
-    "Checking" and "Pull request" stages, and its build lines, from these events."""
+    """Only declared steps appear in the console's progress feed."""
 
     @staticmethod
     def _milestones(agent_result: AgentResult, **run_kwargs) -> list[str]:
@@ -2861,33 +2862,30 @@ class TestStepMilestonesOfThePostHooks:
             _run_pipeline(agent_result, **run_kwargs)
         return [call.args[0] for call in progress.write_agent_milestone.call_args_list]
 
-    def test_build_and_pull_request_are_announced_between_the_agent_and_the_pr(self):
+    def test_only_declared_steps_are_announced(self):
         assert self._milestones(_agent_succeeded()) == [
             "repo_setup_complete",
             "step:implement:start",
             "step:implement:succeeded",
             "agent_execution_complete",
-            "step:build:start",
-            "step:build:succeeded",
             "step:open_pr:start",
             "pr_created",
         ]
 
     def test_steps_carry_the_names_their_workflow_declares(self):
-        # coding/pr-iteration-v1 calls its steps iterate, build and resolve_pr.
+        # coding/pr-iteration-v1 calls its steps iterate and resolve_pr.
         milestones = self._milestones(
             _agent_succeeded(),
             resolved_workflow={"id": "coding/pr-iteration-v1", "version": "1.0.0"},
             pr_number="7",
         )
 
-        assert milestones[-4:] == [
-            "step:build:start",
-            "step:build:succeeded",
+        assert milestones[-2:] == [
             "step:resolve_pr:start",
             "pr_created",
         ]
 
+    @pytest.mark.usefixtures("workflow_with_build_step")
     def test_build_that_failed_is_announced_as_failed(self):
         # The pull request is opened all the same, so that the diff can be seen.
         milestones = self._milestones(_agent_succeeded(), build=VerifyOutcome(passed=False))
@@ -2899,6 +2897,7 @@ class TestStepMilestonesOfThePostHooks:
             "pr_created",
         ]
 
+    @pytest.mark.usefixtures("workflow_with_build_step")
     def test_build_whose_command_could_not_run_gets_no_verdict(self):
         # Nothing was built: neither "succeeded" nor "failed" is true of it, as on
         # the task record and in the pull request.

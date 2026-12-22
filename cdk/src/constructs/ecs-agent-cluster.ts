@@ -112,7 +112,13 @@ export interface EcsAgentClusterProps {
    */
   readonly agentSessionRole?: AgentSessionRole;
 
-  /** Keep the ECS role's memory grant independent of the optional memory ID. */
+  /**
+   * AgentCore Memory for cross-task learning. When provided, the ECS task role
+   * is granted read+write on it. The AgentCore runtime role already gets this
+   * via ``agentMemory.grantReadWrite`` in agent.ts. Without MEMORY_ID, the
+   * harness skips memory reads and writes even with these permissions.
+   * Omitted in isolated construct tests and memory-less deployments.
+   */
   readonly agentMemory?: AgentMemory;
 
   /**
@@ -605,7 +611,9 @@ export class EcsAgentCluster extends Construct {
     // artifacts/<other_id>/, traces/, attachments/ on the same bucket).
     // (no props.artifactsBucket grant — intentional; see comment)
 
-    // Match the AgentCore runtime role even when the stack omits MEMORY_ID.
+    // Grant the task role read+write on the AgentCore Memory, matching the
+    // AgentCore runtime role in agent.ts. The grant stays in place even when
+    // the stack omits MEMORY_ID to disable cross-task learning.
     if (props.agentMemory) {
       props.agentMemory.grantReadWrite(taskRole);
     }

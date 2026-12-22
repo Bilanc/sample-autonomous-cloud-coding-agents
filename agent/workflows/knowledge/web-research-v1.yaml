@@ -22,9 +22,9 @@ requires_repo: false
 read_only: false
 prompt:
   template: registry://prompt/web-research-workflow
-  placeholders: [task_description, memory_context]
+  placeholders: [task_description]
 hydration:
-  sources: [task_description, attachments, memory]
+  sources: [task_description, attachments]
 agent_config:
   tier: standard
   # Read-leaning: research, not mutation. WebFetch is the research surface;

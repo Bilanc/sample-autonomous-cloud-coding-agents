@@ -37,7 +37,6 @@ https://github.com/user-attachments/assets/7d7356fa-f9f6-43c4-a618-94b5aa4f3f16
 - **Reclaim engineer time** — routine work runs in the background while humans focus on design and decisions
 - **Faster cycle time** — tasks execute 24/7, no queue behind a human's calendar
 - **Consistent quality** — every run includes lint, tests, and policy checks by default
-- **Learns over time** — memory records task outcomes and per-repo learnings and feeds them into future runs
 - **Cost-controlled** — a $25 default budget per task, concurrency limits, and Cedar policy enforcement
 
 ## The Use Case
@@ -57,10 +56,10 @@ Key characteristics:
 Each task follows a **workflow** — a declarative definition (see [`agent/workflows/`](./agent/workflows/) and [WORKFLOWS.md](./docs/design/WORKFLOWS.md)) that mixes deterministic steps (no LLM, predictable, cheap) with agentic steps (LLM-driven, flexible, expensive). Per-repo settings such as compute, model, and cost budget come from the repository's Blueprint configuration.
 
 1. **Admission** — the orchestrator validates the request, checks concurrency limits, and queues the task if needed.
-2. **Context hydration** — the platform gathers context: task description, GitHub issue or PR review context, and memory from past tasks on the same repo. The agent also loads the repository's `CLAUDE.md` instructions.
+2. **Context hydration** — the platform assembles the task description and any GitHub issue or PR review context. [Cross-task memory](./docs/design/MEMORY.md) is disabled. The agent also loads the repository's `CLAUDE.md` instructions.
 3. **Pre-flight** — fail-closed readiness checks verify GitHub API reachability and repository access before consuming compute. Doomed tasks fail fast with a clear reason (`GITHUB_UNREACHABLE`, `REPO_NOT_FOUND_OR_NO_ACCESS`) instead of burning runtime.
 4. **Agent execution** — the agent runs in an isolated MicroVM with persistent session storage for select caches: clones the repo, creates a branch, edits code, commits, runs tests and lint. The orchestrator polls for completion without blocking compute.
-5. **Finalization** — build and lint results are verified and reported in the PR body (a failing build marks the task `FAILED`), the task outcome and learnings are written to memory, and the orchestrator infers the result (PR or commits found) and updates task status.
+5. **Finalization** — build and lint results are verified and reported in the PR body (a failing build marks the task `FAILED`), and the orchestrator infers the result (PR or commits found) and updates task status.
 
 Beyond single tasks:
 

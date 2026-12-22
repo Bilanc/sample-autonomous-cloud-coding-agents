@@ -461,7 +461,7 @@ Here is what the platform did after you ran `bgagent submit`:
 
 1. **Task creation** - The CLI authenticated via Cognito and sent a `POST /v1/tasks` request. The API validated the request, checked idempotency, and stored a task record in DynamoDB with status `SUBMITTED`.
 2. **Orchestration** - The durable orchestrator picked up the task and ran admission control (concurrency limits). It then ran **pre-flight checks** - calling the GitHub API to verify your token can access the repository with push permissions. If the token were read-only, the task would have failed here with a clear error instead of failing later inside the agent.
-3. **Context hydration** - The orchestrator assembled the agent's prompt: your task description, any repository memory from past tasks, and the system prompt that defines the agent's behavioral contract. The task transitioned to `HYDRATING`.
+3. **Context hydration** - The task transitioned to `HYDRATING`. The orchestrator prepared your task description for the agent without retrieving notes from past tasks.
 4. **Agent execution** - An isolated MicroVM started via AgentCore Runtime. The agent cloned your repository, created a branch (`bgagent/<task-id>/<description-slug>`), made the requested changes, ran `mise run build` to verify the build passes, committed incrementally, and opened a pull request. The task transitioned to `RUNNING`.
 5. **Finalization** - The orchestrator detected the agent finished, recorded the PR URL, cost, and duration on the task record, and transitioned to `COMPLETED`.
 

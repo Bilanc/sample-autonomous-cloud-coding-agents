@@ -87,13 +87,10 @@ def write_task_episode(
     pr_url: str | None = None,
     cost_usd: float | None = None,
     duration_s: float | None = None,
-    self_feedback: str | None = None,
 ) -> bool:
     """Write a task episode to AgentCore Memory as a short-term event.
 
-    The event captures the outcome of one task execution, including
-    status, PR URL, cost, duration, and any self-feedback from the
-    agent's "## Agent notes" section in the PR body.
+    The event captures the task status, PR URL, cost and duration.
 
     Uses actorId=``actor`` and sessionId=task_id so the extraction strategy
     namespace templates (/{actorId}/episodes/{sessionId}/) place records into
@@ -118,8 +115,6 @@ def write_task_episode(
             parts.append(f"Duration: {duration_s}s.")
         if cost_usd is not None:
             parts.append(f"Cost: ${cost_usd:.4f}.")
-        if self_feedback:
-            parts.append(f"Agent notes: {self_feedback}")
 
         episode_text = " ".join(parts)
         # Hash the sanitized form; store the original. The read path re-sanitizes
@@ -157,69 +152,6 @@ def write_task_episode(
         return True
     except Exception as e:
         _log_error("write_task_episode", e, memory_id, task_id)
-        return False
-
-
-def write_repo_learnings(
-    memory_id: str,
-    repo: str,
-    task_id: str,
-    learnings: str,
-) -> bool:
-    """Write repository learnings to AgentCore Memory.
-
-    Captures patterns, conventions, and insights discovered about the
-    repository during task execution. Stored as a separate event so
-    the semantic extraction strategy can surface them in future tasks.
-
-    Uses actorId=repo and sessionId=task_id so the extraction strategy
-    namespace templates (/{actorId}/knowledge/) place records into
-    the correct per-repo namespace.
-
-    Metadata includes source_type='agent_learning' for provenance tracking
-    and content_sha256 for integrity auditing on read (schema v3).
-    Note: hash auditing only happens on the TS orchestrator read path
-    (loadMemoryContext in memory.ts) where mismatches are logged but
-    records are kept — the Python side does not independently check hashes.
-
-    Returns True on success, False on failure (fail-open).
-    """
-    try:
-        _validate_repo(repo)
-        client = _get_client()
-
-        learnings_text = f"Repository learnings: {learnings}"
-        # Hash the sanitized form; store the original. The read path re-sanitizes
-        # and checks against this hash: sanitize(original) at write == sanitize(stored) at read.
-        sanitized_text = sanitize_external_content(learnings_text)
-        content_hash = hashlib.sha256(sanitized_text.encode("utf-8")).hexdigest()
-
-        client.create_event(
-            memoryId=memory_id,
-            actorId=repo,
-            sessionId=task_id,
-            eventTimestamp=_iso_now(),
-            payload=[
-                {
-                    "conversational": {
-                        "content": {"text": learnings_text},
-                        "role": "OTHER",
-                    }
-                }
-            ],
-            metadata={
-                "task_id": {"stringValue": task_id},
-                "type": {"stringValue": "repo_learnings"},
-                "source_type": {"stringValue": "agent_learning"},
-                "content_sha256": {"stringValue": content_hash},
-                "schema_version": {"stringValue": _SCHEMA_VERSION},
-            },
-        )
-
-        print("[memory] Repo learnings written", flush=True)
-        return True
-    except Exception as e:
-        _log_error("write_repo_learnings", e, memory_id, task_id)
         return False
 
 

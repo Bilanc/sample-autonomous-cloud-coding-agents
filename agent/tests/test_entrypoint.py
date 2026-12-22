@@ -17,9 +17,7 @@ from entrypoint import (
 )
 from models import (
     GitHubIssue,
-    HydratedContext,
     IssueComment,
-    MemoryContext,
     RepoSetup,
     TaskConfig,
 )
@@ -331,42 +329,12 @@ class TestBuildSystemPrompt:
         )
 
         # When the harness builds the coding prompt
-        prompt = _build_system_prompt(config, setup, None, "")
+        prompt = _build_system_prompt(config, setup, "")
 
         # Then the prompt identifies the repository, task and branch
         assert "owner/repo" in prompt
         assert "t123" in prompt
         assert "bgagent/t123/fix" in prompt
-
-    def test_default_agent_keeps_memory_with_an_optional_checkout(self):
-        # Given a non-coding task with a repository and prior knowledge
-        config = TaskConfig(
-            repo_url="o/r",
-            requires_repo=False,
-            resolved_workflow={"id": "default/agent-v1", "version": "1.0.0"},
-            task_id="t1",
-            github_token="ghp_test",
-            aws_region="us-east-1",
-        )
-        setup = RepoSetup(
-            repo_dir="/workspace/t1",
-            branch="b",
-            default_branch="main",
-            notes=[],
-        )
-        hydrated = HydratedContext(
-            user_prompt="test",
-            memory_context=MemoryContext(
-                repo_knowledge=["Uses TypeScript"],
-                past_episodes=["Task t0 completed"],
-            ),
-        )
-        # When the checkout path builds the default agent's prompt
-        result = _build_system_prompt(config, setup, hydrated, "")
-
-        # Then the prompt still includes both kinds of memory
-        assert "Uses TypeScript" in result
-        assert "Task t0 completed" in result
 
     def test_overrides_appended(self):
         config = TaskConfig(
@@ -381,7 +349,7 @@ class TestBuildSystemPrompt:
             default_branch="main",
             notes=[],
         )
-        result = _build_system_prompt(config, setup, None, "Always use tabs")
+        result = _build_system_prompt(config, setup, "Always use tabs")
         assert "Always use tabs" in result
         assert "Additional instructions" in result
 
@@ -403,7 +371,7 @@ class TestBuildSystemPrompt:
             ],
         )
         setup = RepoSetup(repo_dir="/workspace/t1", branch="b", default_branch="main", notes=[])
-        result = _build_system_prompt(config, setup, None, "")
+        result = _build_system_prompt(config, setup, "")
         assert "## Skills" in result
         assert "Add an ABCA-REVIEWED marker." in result
 
@@ -493,7 +461,7 @@ class TestBuildSystemPromptWorkflow:
         )
 
         # When the prompt is built for this checkout
-        prompt = _build_system_prompt(config, setup, None, "")
+        prompt = _build_system_prompt(config, setup, "")
 
         # Then the prompt names the source and base branches for the pull request
         assert (
@@ -519,7 +487,7 @@ class TestBuildSystemPromptWorkflow:
         )
 
         # When the prompt is built for this checkout
-        prompt = _build_system_prompt(config, setup, None, "")
+        prompt = _build_system_prompt(config, setup, "")
 
         # Then the prompt distinguishes answering a question from updating the existing PR
         assert "Respond to the feedback on PR #42." in prompt
@@ -551,7 +519,7 @@ class TestBuildSystemPromptWorkflow:
         )
 
         # When the prompt is built for this checkout
-        prompt = _build_system_prompt(config, setup, None, "")
+        prompt = _build_system_prompt(config, setup, "")
 
         # Then the prompt requests a read-only review of the specified PR
         assert (
@@ -587,7 +555,7 @@ class TestBuildSystemPromptLinearChannel:
             github_token="ghp_test",
             aws_region="us-east-1",
         )
-        prompt = _build_system_prompt(config, self._setup(), None, "")
+        prompt = _build_system_prompt(config, self._setup(), "")
         assert "## Linear issue" not in prompt
 
     def test_no_addendum_for_slack_channel(self):
@@ -598,7 +566,7 @@ class TestBuildSystemPromptLinearChannel:
             aws_region="us-east-1",
             channel_source="slack",
         )
-        prompt = _build_system_prompt(config, self._setup(), None, "")
+        prompt = _build_system_prompt(config, self._setup(), "")
         assert "## Linear issue" not in prompt
 
     def test_addendum_present_for_linear_channel(self):
@@ -614,7 +582,7 @@ class TestBuildSystemPromptLinearChannel:
                 "linear_project_id": "project-uuid-1",
             },
         )
-        prompt = _build_system_prompt(config, self._setup(), None, "")
+        prompt = _build_system_prompt(config, self._setup(), "")
         assert "## Linear issue" in prompt
         assert "ABC-42" in prompt
 
@@ -630,7 +598,7 @@ class TestBuildSystemPromptLinearChannel:
             channel_source="linear",
             channel_metadata={"linear_issue_id": "issue-uuid-1"},
         )
-        prompt = _build_system_prompt(config, self._setup(), None, "")
+        prompt = _build_system_prompt(config, self._setup(), "")
         assert "mcp__linear-server" not in prompt
 
     def test_linear_addendum_states_context_prehydrated_and_status_automatic(self):
@@ -644,7 +612,7 @@ class TestBuildSystemPromptLinearChannel:
             channel_source="linear",
             channel_metadata={"linear_issue_id": "i"},
         )
-        prompt = _build_system_prompt(config, self._setup(), None, "")
+        prompt = _build_system_prompt(config, self._setup(), "")
         assert "Context is already here" in prompt
         assert "Status is automatic" in prompt
         assert "Do NOT post Linear comments" in prompt

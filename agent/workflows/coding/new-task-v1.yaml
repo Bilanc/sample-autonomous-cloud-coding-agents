@@ -22,7 +22,7 @@ prompt:
     - default_branch
     - setup_notes
 hydration:
-  sources: [issue, memory, task_description]
+  sources: [issue, task_description]
 agent_config:
   tier: standard
   allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, WebFetch]

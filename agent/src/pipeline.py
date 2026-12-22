@@ -37,7 +37,6 @@ from linear_reactions import react_task_finished, react_task_started
 from models import AgentResult, HydratedContext, RepoSetup, TaskConfig, TaskResult
 from observability import current_otel_trace_id, task_span
 from post_hooks import (
-    _extract_agent_notes,
     ensure_committed,
     ensure_pr,
     reconcile_agent_branch,
@@ -432,7 +431,7 @@ def _run_repoless_task(
 
     workflow_id = (config.resolved_workflow or {}).get("id", REPO_LESS_DEFAULT_WORKFLOW_ID)
     wf = load_workflow(workflow_id)
-    system_prompt = build_repoless_system_prompt(config, hc, system_prompt_overrides)
+    system_prompt = build_repoless_system_prompt(config, system_prompt_overrides)
 
     # Attachments, as on the repo lane: downloaded into the task's own directory
     # under the agent workspace and named in its prompt. Not into the workspace
@@ -930,60 +929,6 @@ def _agent_result_fields(agent_result: AgentResult | None) -> dict:
     }
 
 
-def _write_memory(
-    config: TaskConfig,
-    setup: RepoSetup,
-    agent_result: AgentResult,
-    start_time: float,
-    succeeded: bool,
-    pr_url: str | None,
-    memory_id: str,
-) -> bool:
-    """Write task episode and repo learnings to AgentCore Memory.
-
-    ``succeeded`` is the task's verdict (the one its record is written with), so
-    the episode says COMPLETED or FAILED like the record does.
-
-    Returns True if any memory was successfully written.
-    """
-    # Parse self-feedback from PR body — separate try-catch so extraction
-    # failures don't mask memory write errors (and vice versa).
-    self_feedback = None
-    try:
-        self_feedback = _extract_agent_notes(setup.repo_dir, setup.branch, config)
-    except Exception as e:
-        log(
-            "WARN",
-            f"Agent notes extraction failed (non-fatal): {type(e).__name__}: {e}",
-        )
-
-    episode_cost = agent_result.cost_usd
-
-    # Memory writes are individually fail-open (return False on error)
-    episode_ok = agent_memory.write_task_episode(
-        memory_id=memory_id,
-        actor=config.repo_url,
-        task_id=config.task_id,
-        status="COMPLETED" if succeeded else "FAILED",
-        pr_url=pr_url,
-        cost_usd=episode_cost,
-        duration_s=round(time.time() - start_time, 1),
-        self_feedback=self_feedback,
-    )
-
-    learnings_ok = False
-    if self_feedback:
-        learnings_ok = agent_memory.write_repo_learnings(
-            memory_id=memory_id,
-            repo=config.repo_url,
-            task_id=config.task_id,
-            learnings=self_feedback,
-        )
-
-    log("MEMORY", f"Memory write: episode={episode_ok}, learnings={learnings_ok}")
-    return episode_ok or learnings_ok
-
-
 @contextmanager
 def _task_environ_restored() -> Generator[None]:
     """Leave ``os.environ`` as it was found, on return and on exception (#635).
@@ -1352,7 +1297,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                 f"branch={setup.branch} build_before={setup.build_before}",
             )
 
-            system_prompt = build_system_prompt(config, setup, hc, system_prompt_overrides)
+            system_prompt = build_system_prompt(config, setup, system_prompt_overrides)
 
             # Channel-specific MCP wiring. Must happen before
             # discover_project_config so the scan picks up the file we just
@@ -1743,20 +1688,18 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                 overall_status = "success"
                 result_error = None
 
-            # Memory write — capture task episode and repo learnings. After the
-            # verdict, because the episode records it: later tasks on this
-            # repository are given the episode as what happened here before.
+            # Record the final verdict only when the deployment supplies a memory ID.
             memory_written = False
             effective_memory_id = memory_id or os.environ.get("MEMORY_ID", "")
             if effective_memory_id:
-                memory_written = _write_memory(
-                    config,
-                    setup,
-                    agent_result,
-                    start_time,
-                    overall_status == "success",
-                    pr_url,
-                    effective_memory_id,
+                memory_written = agent_memory.write_task_episode(
+                    memory_id=effective_memory_id,
+                    actor=config.repo_url,
+                    task_id=config.task_id,
+                    status="COMPLETED" if overall_status == "success" else "FAILED",
+                    pr_url=pr_url,
+                    cost_usd=agent_result.cost_usd,
+                    duration_s=round(time.time() - start_time, 1),
                 )
 
             # Metrics
@@ -2057,7 +2000,7 @@ def main():
             default_branch="main",
             notes=["(dry run — setup not executed)"],
         )
-        system_prompt = build_system_prompt(config, dry_setup, None, config.system_prompt_overrides)
+        system_prompt = build_system_prompt(config, dry_setup, config.system_prompt_overrides)
         system_prompt_hash = hashlib.sha256(system_prompt.encode("utf-8")).hexdigest()[:12]
         prompt_hash = hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:12]
         print("\n--- SYSTEM PROMPT (REDACTED) ---")

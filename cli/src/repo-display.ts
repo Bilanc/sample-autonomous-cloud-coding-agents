@@ -58,8 +58,6 @@ export const PLATFORM_REPO_DEFAULTS = {
    * healthy stack while every task fails at turn 0 with AccessDenied.
    */
   model_id: 'global.anthropic.claude-opus-5-5',
-  /** ``DEFAULT_MEMORY_TOKEN_BUDGET`` of ``cdk/src/handlers/shared/memory.ts``; a test holds the two equal. */
-  memory_token_budget: 2_000,
   poll_interval_ms: 30_000,
   approval_gate_cap: 50,
 } as const;
@@ -96,7 +94,6 @@ export interface RepoConfigDisplay {
     readonly runtime_arn?: string;
     readonly model_id: string;
     readonly max_budget_usd: string;
-    readonly memory_token_budget: number;
     readonly poll_interval_ms: number;
     readonly approval_gate_cap: number;
     readonly github_token_source: GithubTokenSource;
@@ -134,7 +131,6 @@ export function formatRepoConfigForDisplay(
   mark('runtime_arn', config.runtime_arn !== undefined);
   mark('model_id', config.model_id !== undefined);
   mark('max_budget_usd', config.max_budget_usd !== undefined);
-  mark('memory_token_budget', config.memory_token_budget !== undefined);
   mark('poll_interval_ms', config.poll_interval_ms !== undefined);
   mark('approval_gate_cap', config.approval_gate_cap !== undefined);
   fieldSources.github_token_secret_arn = usesBlueprintToken ? 'blueprint' : 'platform';
@@ -172,7 +168,6 @@ export function formatRepoConfigForDisplay(
         ? config.runtime_arn ?? platform.runtimeArn ?? undefined : undefined,
       model_id: config.model_id ?? platformDefaultModelId(platform.bedrockGeoRegion),
       max_budget_usd: String(config.max_budget_usd ?? MAX_BUDGET_USD_DEFAULT),
-      memory_token_budget: config.memory_token_budget ?? PLATFORM_REPO_DEFAULTS.memory_token_budget,
       poll_interval_ms: config.poll_interval_ms ?? PLATFORM_REPO_DEFAULTS.poll_interval_ms,
       approval_gate_cap: config.approval_gate_cap ?? PLATFORM_REPO_DEFAULTS.approval_gate_cap,
       github_token_source: usesBlueprintToken ? 'blueprint' : 'platform',
@@ -222,13 +217,6 @@ export function buildRepoShowLines(display: RepoConfigDisplay): RepoShowLine[] {
     {
       key: 'max_budget_usd',
       text: formatSourcedValue(display.effective.max_budget_usd, display.field_sources.max_budget_usd),
-    },
-    {
-      key: 'memory_token_budget',
-      text: formatSourcedValue(
-        String(display.effective.memory_token_budget),
-        display.field_sources.memory_token_budget,
-      ),
     },
     {
       key: 'poll_interval_ms',

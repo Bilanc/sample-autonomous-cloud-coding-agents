@@ -155,9 +155,9 @@ requires_repo: true
 read_only: false
 prompt:
   template: registry://prompt/coding-new-task-workflow   # or inline string
-  placeholders: [repo_url, task_id, workspace, branch_name, default_branch, setup_notes, memory_context]
+  placeholders: [repo_url, task_id, workspace, branch_name, default_branch, setup_notes]
 hydration:
-  sources: [issue, memory, task_description]
+  sources: [issue, task_description]
 agent_config:
   tier: standard
   allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, WebFetch]
@@ -193,9 +193,9 @@ requires_repo: false        # ← no clone, no PR scaffolding
 read_only: false
 prompt:
   template: registry://prompt/web-research-workflow
-  placeholders: [task_description, memory_context, min_sources]
+  placeholders: [task_description, min_sources]
 hydration:
-  sources: [task_description, attachments, urls, memory]
+  sources: [task_description, attachments, urls]
 agent_config:
   tier: elevated
   allowed_tools: [Read, WebFetch]
@@ -220,7 +220,7 @@ status: production
 
 This second example is the **target shape** for repo-less execution — the acceptance criterion it proves is that a task runs end-to-end with no `repo`: `attachments` + `task_description` are sufficient, no `clone_repo`/`ensure_pr` steps run, and the terminal outcome is a delivered artifact/comment rather than a PR. **This path is implemented (#248 Phase 3):** the create-task boundary admits a repo-less submission, the pipeline branches to a repo-less flow that drives `hydrate_context → run_agent → deliver_artifact` through the workflow runner, and the two platform assumptions that gated it are **decided** (ADR-014 addendum 2026-06-08):
 
-- **Memory actorId** → per-user `user:{cognito_sub}` fallback when `repo` is absent ([Open questions](#open-questions) #1, resolved). No schema field. The agent writes the episode to the `user:{user_id}` namespace; the orchestrator hydration reads it back.
+- **Memory actorId** → per-user `user:{cognito_sub}` fallback when `repo` is absent ([Open questions](#open-questions) #1, resolved). No schema field. The stack leaves cross-task memory [disabled](/sample-autonomous-cloud-coding-agents/architecture/memory), so the agent and orchestrator skip this namespace.
 - **Artifact delivery** → `deliver_artifact.target` names a registered Python deliverer (`agent/src/workflow/deliverers.py`); the `s3` deliverer uploads the agent's result text to `artifacts/{task_id}/result.md` (SessionRole `s3:PutObject` grant scoped to `artifacts/${task_id}/*`, 5 MiB cap), surfaced on `TaskDetail.artifact_uri`; the `comment` deliverer records a `delivered_comment` milestone (visible via `bgagent watch`). Rendering that milestone to an external channel (Slack/email/GitHub) is not yet wired — it is not in the fan-out's `ROUTABLE_MILESTONES` — so the S3 artifact is the load-bearing deliverable today ([Open questions](#open-questions) #2, resolved).
 
 ## The agent-side step runner
@@ -385,9 +385,9 @@ requires_repo: false        # no clone; if a repo is supplied it is hydrated as 
 read_only: false
 prompt:
   template: registry://prompt/default-agent-workflow
-  placeholders: [task_description, memory_context]
+  placeholders: [task_description]
 hydration:
-  sources: [task_description, attachments, memory]
+  sources: [task_description, attachments]
 agent_config:
   tier: standard
   allowed_tools: [Read, Glob, Grep, WebFetch]   # conservative; no Bash/Write/Edit by default

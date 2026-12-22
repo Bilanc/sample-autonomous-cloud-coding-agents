@@ -128,7 +128,7 @@ export interface EcsAgentClusterProps {
   /**
    * AgentCore Memory for cross-task learning. When provided, the ECS task role
    * is granted read+write on it so the agent's memory writes (write_task_episode
-   * / write_repo_learnings → ``bedrock-agentcore:CreateEvent``) succeed on the
+   * → ``bedrock-agentcore:CreateEvent``) succeed on the
    * ECS substrate. The AgentCore runtime role already gets this via
    * ``agentMemory.grantReadWrite`` in agent.ts; without the same grant here,
    * memory writes hit AccessDenied and no-op on ECS (logged, non-fatal —
@@ -633,7 +633,7 @@ export class EcsAgentCluster extends Construct {
     // (no props.artifactsBucket grant — intentional; see comment)
 
     // Grant the task role read+write on the AgentCore Memory so the agent's
-    // cross-task learning writes (write_task_episode / write_repo_learnings →
+    // cross-task learning writes (write_task_episode →
     // bedrock-agentcore:CreateEvent) succeed on ECS. The AgentCore runtime role
     // gets this via agentMemory.grantReadWrite(runtime) in agent.ts; without the
     // same grant here the writes hit AccessDenied and no-op on the ECS substrate

@@ -6,7 +6,7 @@ ABCA uses [Yarn workspaces](https://classic.yarnpkg.com/lang/en/docs/workspaces/
 
 The repository is organized around these main pieces:
 
-- **Agent runtime code** in Python under `agent/`  - runtime entrypoint, task execution loop, memory writes, observability hooks, and local container tooling.
+- **Agent runtime code** in Python under `agent/`  - runtime entrypoint, task execution loop, observability hooks, and local container tooling.
 - **Infrastructure as code** in AWS CDK under `cdk/src/`  - stacks, constructs, and handlers that define and deploy the platform on AWS.
 - **Documentation site** under `docs/`  - source guides/design docs plus the generated Astro/Starlight documentation site.
 - **CLI package** under `cli/`  - the `bgagent` command-line client used to authenticate, submit tasks, and inspect task status/events.
@@ -505,7 +505,7 @@ Build and test: `mise //cdk:build` (compile + lint + type-check + test + synth).
 
 ### `agent/` - Agent runtime (Python)
 
-The code that runs inside the compute environment (AgentCore MicroVM). This is the agent itself: the execution loop, system prompts, tool configuration, memory writes, and the Docker image.
+The code that runs inside the compute environment (AgentCore MicroVM). This is the agent itself: the execution loop, system prompts, tool configuration, and the Docker image.
 
 | I want to... | Look at |
 |---|---|

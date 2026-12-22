@@ -49,15 +49,13 @@ def _run_task(
     setup: RepoSetup | None = None,
     setup_error: Exception | None = None,
     build: VerifyOutcome | None = None,
-    agent_notes: str | None = None,
     **task_fields,
 ) -> SimpleNamespace:
     """Run task ``t-1`` on repository ``o/r`` with the repository setup, the agent
     and the post-hooks stubbed.
 
     ``agent_result`` is what the agent returns (a success by default), ``build``
-    what the post-agent build returns (passed by default) and ``agent_notes`` the
-    "Agent notes" section of the pull request. ``ensure_pr`` answers ``_PR_URL``.
+    what the post-agent build returns (passed by default). ``ensure_pr`` answers ``_PR_URL``.
     ``setup_error`` is what the repository setup raises instead of returning.
     The stubbed agent starts in the environment the runner prepares for the real
     one.
@@ -101,13 +99,9 @@ def _run_task(
         ) as run.verify_build,
         patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)) as run.verify_lint,
         patch("pipeline.ensure_pr", return_value=_PR_URL) as run.ensure_pr,
-        patch("pipeline._extract_agent_notes", return_value=agent_notes),
         patch(
             "pipeline.agent_memory.write_task_episode", return_value=True
         ) as run.write_task_episode,
-        patch(
-            "pipeline.agent_memory.write_repo_learnings", return_value=True
-        ) as run.write_repo_learnings,
         patch("pipeline.get_disk_usage", return_value=0),
         patch("pipeline.print_metrics"),
         patch("pipeline.react_task_started", return_value="reaction-42"),
@@ -270,38 +264,58 @@ class TestBuildThatRanIntoItsTimeLimit:
         assert "build_ok=timeout" in run.result["error"]
 
 
-class TestWhatIsWrittenToMemory:
-    """After a task the pipeline files an episode in memory, and the agent's notes
-    as learnings about the repository. A later task is given what is stored under
-    its repository, or under its user when it has no repository."""
-
-    def test_task_without_a_repository_is_filed_under_its_user(self, monkeypatch):
+class TestCrossTaskMemory:
+    @pytest.mark.parametrize(
+        ("workflow", "repo"),
+        [
+            ("coding/new-task-v1", "o/r"),
+            ("default/agent-v1", "o/r"),
+            ("default/agent-v1", ""),
+            ("knowledge/web-research-v1", ""),
+        ],
+    )
+    def test_tasks_skip_memory_with_and_without_a_checkout(self, workflow, repo, monkeypatch):
+        # Given a task with no memory ID and prior knowledge left in its input
         monkeypatch.setenv("ARTIFACTS_BUCKET_NAME", "artifacts-bkt")
-        with patch("aws_session.tenant_client"):  # the upload of the answer
+        context = {
+            "user_prompt": "Check the test setup.",
+            "memory_context": {
+                "repo_knowledge": ["Tests need Node 22."],
+                "past_episodes": ["An earlier task failed."],
+            },
+        }
+
+        # When the agent completes the task
+        with patch("aws_session.tenant_client"):
             run = _run_task(
-                _agent_succeeded(result_text="Token buckets suit this API."),
-                repo_url="",
-                resolved_workflow=_workflow("knowledge/web-research-v1"),
+                _agent_succeeded(result_text="The current tests pass."),
+                repo_url=repo,
+                resolved_workflow=_workflow(workflow),
                 user_id="u-1",
-                memory_id="mem-1",
+                hydrated_context=context,
             )
 
+        # Then the agent sees only this task and records no episode
         assert run.result["status"] == "success"
-        run.write_task_episode.assert_called_once()
-        # The namespace context hydration reads for a task without a repository.
-        assert run.write_task_episode.call_args.kwargs["actor"] == "user:u-1"
+        assert "Check the test setup." in run.prompt
+        assert "Tests need Node 22." not in run.system_prompt
+        assert "An earlier task failed." not in run.system_prompt
+        assert "## Prior knowledge" not in run.system_prompt
+        assert "No previous knowledge" not in run.system_prompt
+        run.write_task_episode.assert_not_called()
+        assert run.result["memory_written"] is False
 
-    def test_notes_of_a_task_with_a_repository_are_filed_under_the_repository(self):
-        run = _run_task(memory_id="mem-1", agent_notes="The tests need Node 22.")
+    def test_even_an_explicit_episode_write_does_not_read_the_pr_body(self):
+        # Given a deployment that still supplies a memory ID
+        with patch("post_hooks._gh_pr_field") as read_pr_field:
+            # When the task finishes with a pull request
+            run = _run_task(memory_id="mem-1")
 
+        # Then the episode records the outcome without fetching notes from the PR
         run.write_task_episode.assert_called_once()
-        episode = run.write_task_episode.call_args.kwargs
-        assert episode["actor"] == "o/r"
-        assert episode["self_feedback"] == "The tests need Node 22."
-        run.write_repo_learnings.assert_called_once_with(
-            memory_id="mem-1", repo="o/r", task_id="t-1", learnings="The tests need Node 22."
-        )
-        assert run.result["memory_written"] is True
+        assert run.write_task_episode.call_args.kwargs["pr_url"] == _PR_URL
+        assert "self_feedback" not in run.write_task_episode.call_args.kwargs
+        read_pr_field.assert_not_called()
 
 
 class TestHowAFinishedTaskIsRecorded:

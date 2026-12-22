@@ -435,7 +435,7 @@ def _handle_hydrate_context(step: Step, ctx: StepContext) -> StepOutcome:
         from prompt_builder import build_system_prompt
 
         ctx.system_prompt = build_system_prompt(
-            ctx.config, ctx.setup, ctx.hydrated, ctx.config.system_prompt_overrides
+            ctx.config, ctx.setup, ctx.config.system_prompt_overrides
         )
         built_system_prompt = True
 

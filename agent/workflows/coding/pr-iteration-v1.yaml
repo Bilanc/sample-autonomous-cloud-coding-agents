@@ -23,7 +23,7 @@ prompt:
     - setup_notes
     - pr_number
 hydration:
-  sources: [pull_request, memory, task_description]
+  sources: [pull_request, task_description]
 agent_config:
   tier: standard
   allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, WebFetch]

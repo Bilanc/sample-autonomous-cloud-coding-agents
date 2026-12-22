@@ -163,7 +163,7 @@ export interface BlueprintProps {
 
     /**
      * Build command shown to the agent, defaulting to ``mise run build``.
-     * Automatic platform builds require an explicit ``verify_build`` workflow step.
+     * The agent decides whether to run it.
      */
     readonly buildCommand?: string;
 

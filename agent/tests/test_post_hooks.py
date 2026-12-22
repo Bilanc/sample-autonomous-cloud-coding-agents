@@ -231,9 +231,7 @@ class TestPushResolveFailureSurface:
         monkeypatch.setattr(post_hooks.subprocess, "run", sub)
         monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
 
-        url = post_hooks.ensure_pr(
-            _config(), _setup(), build_passed=True, lint_passed=True, strategy="push_resolve"
-        )
+        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="push_resolve")
         assert url == "https://github.com/o/r/pull/9"
         # The un-pushed-commits note was posted as a PR comment.
         assert "note-unpushed-commits" in run_cmd.labels()
@@ -255,9 +253,7 @@ class TestPushResolveFailureSurface:
             post_hooks, "log", lambda lvl, msg: warns.append(msg) if lvl == "WARN" else None
         )
 
-        url = post_hooks.ensure_pr(
-            _config(), _setup(), build_passed=True, lint_passed=True, strategy="push_resolve"
-        )
+        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="push_resolve")
 
         # The URL is still returned (PR exists), but the failure to notify
         # the reviewer is surfaced as a WARN naming the consequence.
@@ -271,9 +267,7 @@ class TestPushResolveFailureSurface:
         monkeypatch.setattr(post_hooks.subprocess, "run", sub)
         monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
 
-        url = post_hooks.ensure_pr(
-            _config(), _setup(), build_passed=True, lint_passed=True, strategy="push_resolve"
-        )
+        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="push_resolve")
         assert url == "https://github.com/o/r/pull/9"
         assert "note-unpushed-commits" not in run_cmd.labels()
 
@@ -290,9 +284,7 @@ class TestPushResolveFailureSurface:
         monkeypatch.setattr(post_hooks.subprocess, "run", sub)
         monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
 
-        url = post_hooks.ensure_pr(
-            _config(), _setup(), build_passed=True, lint_passed=True, strategy="resolve"
-        )
+        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="resolve")
         assert url == "https://github.com/o/r/pull/3"
         assert calls["pushed"] is False
 
@@ -310,9 +302,7 @@ class TestPushResolveFailureSurface:
         )
         monkeypatch.setattr(post_hooks, "run_cmd", _RunCmdRecorder())
 
-        url = post_hooks.ensure_pr(
-            _config(), _setup(), build_passed=True, lint_passed=True, strategy="push_resolve"
-        )
+        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="push_resolve")
 
         assert url is None
 
@@ -330,7 +320,6 @@ class TestEnsurePrCreate:
         url = post_hooks.ensure_pr(
             _config(),
             _setup(default_branch="main"),
-            build_passed=True,
             lint_passed=True,
             strategy="create",
         )
@@ -355,9 +344,7 @@ class TestEnsurePrCreate:
         )
         monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
 
-        url = post_hooks.ensure_pr(
-            _config(), _setup(), build_passed=True, lint_passed=True, strategy="create"
-        )
+        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="create")
 
         assert url == "https://github.com/o/r/pull/42"
 
@@ -375,9 +362,7 @@ class TestEnsurePrCreate:
         monkeypatch.setattr(post_hooks.subprocess, "run", sub)
         monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
 
-        url = post_hooks.ensure_pr(
-            _config(), _setup(), build_passed=True, lint_passed=True, strategy="create"
-        )
+        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="create")
         assert url is None
         assert "create-pr" not in run_cmd.labels()
 
@@ -400,55 +385,25 @@ class TestEnsurePrCreate:
 
         # When ABCA creates the PR without a recorded agent cost
         url = post_hooks.ensure_pr(
-            _config(issue_number="55", repo_url="acme/webapp"),
+            _config(issue_number="55", repo_url="acme/webapp", build_command="npm run build"),
             _setup(default_branch="develop"),
-            build_passed=True,
             lint_passed=False,
             strategy="create",
         )
 
-        # Then the PR links the issue and ends with verification results
+        # Then the PR links the issue and reports only the lint check
         assert url == "https://github.com/o/r/pull/42"
         create_cmd = run_cmd.cmd_for("create-pr")
         assert create_cmd is not None
         # PR title derived from first commit subject.
         assert "--title" in create_cmd
         assert create_cmd[create_cmd.index("--title") + 1] == "feat: do the thing"
-        # Body carries verification statuses and the issue link.
         body = create_cmd[create_cmd.index("--body") + 1]
         assert "Resolves #55" in body
-        assert "- `mise run build` (post-agent): **PASS**" in body
-        assert body.rstrip().endswith("- `mise run lint` (post-agent): **FAIL**")
-
-    def test_build_that_could_not_run_is_not_reported_as_a_pass(self, monkeypatch):
-        # build_passed=None: the build command could not run (exit 127, no such
-        # task), so nothing was built. The body has to say that, not PASS.
-        def responder(cmd):
-            if "view" in cmd:
-                return _cp(returncode=1, stderr="no pr")
-            if "log" in cmd:
-                return _cp(returncode=0, stdout="feat: do the thing\n")
-            return _cp()
-
-        sub = _SubprocessRunRecorder(responder=responder)
-        run_cmd = _RunCmdRecorder(stdouts={"create-pr": "https://github.com/o/r/pull/42\n"})
-        monkeypatch.setattr(post_hooks, "ensure_pushed", lambda d, b: True)
-        monkeypatch.setattr(post_hooks.subprocess, "run", sub)
-        monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
-
-        post_hooks.ensure_pr(
-            _config(build_command="yarn install && yarn build"),
-            _setup(),
-            build_passed=None,
-            lint_passed=True,
-            strategy="create",
+        assert (
+            body.split("## Verification\n\n")[1].strip()
+            == "- `mise run lint` (post-agent): **FAIL**"
         )
-
-        create_cmd = run_cmd.cmd_for("create-pr")
-        assert create_cmd is not None
-        body = create_cmd[create_cmd.index("--body") + 1]
-        assert "- `yarn install && yarn build` (post-agent): **NOT RUN**" in body
-        assert "- `mise run lint` (post-agent): **PASS**" in body
 
     def test_returns_none_when_pr_creation_fails(self, monkeypatch):
         # No existing PR; commits present; gh pr create exits non-zero.
@@ -465,9 +420,7 @@ class TestEnsurePrCreate:
         monkeypatch.setattr(post_hooks.subprocess, "run", sub)
         monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
 
-        url = post_hooks.ensure_pr(
-            _config(), _setup(), build_passed=True, lint_passed=True, strategy="create"
-        )
+        url = post_hooks.ensure_pr(_config(), _setup(), lint_passed=True, strategy="create")
         assert url is None
         assert run_cmd.cmd_for("create-pr") is not None
 
@@ -516,7 +469,6 @@ class TestExistingPrGetsLaterCommits:
         return post_hooks.ensure_pr(
             _config(),
             _setup(repo_dir=str(pushed.repo), branch=self.BRANCH),
-            build_passed=True,
             lint_passed=True,
             strategy="create",
         )
@@ -979,7 +931,6 @@ class TestReconcilePrBase:
         url = post_hooks.ensure_pr(
             _config(),
             _setup(default_branch=pred),
-            build_passed=True,
             lint_passed=True,
             strategy="create",
         )
@@ -999,7 +950,6 @@ class TestReconcilePrBase:
         url = post_hooks.ensure_pr(
             _config(),
             _setup(default_branch="develop"),
-            build_passed=True,
             lint_passed=True,
             strategy="create",
         )
@@ -1021,7 +971,6 @@ class TestReconcilePrBase:
         url = post_hooks.ensure_pr(
             _config(),
             _setup(default_branch=pred),
-            build_passed=True,
             lint_passed=True,
             strategy="create",
         )
@@ -1051,7 +1000,6 @@ class TestReconcilePrBase:
         url = post_hooks.ensure_pr(
             _config(),
             _setup(default_branch=pred),
-            build_passed=True,
             lint_passed=True,
             strategy="create",
         )
@@ -1137,28 +1085,28 @@ class TestIsVerifyCommandInert:
 
 
 class TestVerifyCommandThatCannotStart:
-    """``verify_build`` when the command cannot even be started. (The older tests
-    of ``verify_build`` are in ``test_verify_commands.py``.)"""
-
     def test_missing_program_is_an_inert_gate_not_a_crash(self, tmp_path):
-        # No shell operator, so the command is exec'd directly (nothing is
-        # faked here): a program that is not installed makes the exec itself
-        # raise, where the same command inside `bash -lc` exits 127.
-        outcome = post_hooks.verify_build(str(tmp_path), "abca-no-such-program build")
+        # Given a missing program without a shell wrapper
+        command = "abca-no-such-program lint"
 
+        # When the lint check tries to start the program directly
+        outcome = post_hooks.verify_lint(str(tmp_path), command)
+
+        # Then the check reports that lint could not run
         assert outcome.passed is False
         assert outcome.inert is True
 
     def test_exec_that_fails_for_lack_of_memory_is_an_infrastructure_fault(self, monkeypatch):
-        # The same error class as a missing program, but it says nothing about
-        # the command: the host could not start a process at all.
+        # Given a host without enough memory to start the command
         def out_of_memory(argv, **kw):
             raise OSError(12, "Cannot allocate memory")  # ENOMEM
 
         monkeypatch.setattr(post_hooks, "run_cmd", out_of_memory)
 
-        outcome = post_hooks.verify_build("/repo", "npm run build")
+        # When the lint check tries to run
+        outcome = post_hooks.verify_lint("/repo", "npm run lint")
 
+        # Then the failure is attributed to the host
         assert outcome.passed is False
         assert outcome.infra_failed is True
         assert outcome.inert is False

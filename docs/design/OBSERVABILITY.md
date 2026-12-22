@@ -45,11 +45,11 @@ flowchart TB
 |------|----------------|
 | `task.pipeline` | Root span: end-to-end task execution |
 | `task.context_hydration` | GitHub issue fetch + prompt assembly |
-| `task.repo_setup` | Clone, branch, mise install, initial build |
+| `task.repo_setup` | Clone, branch, mise install, lint baseline |
 | `task.agent_execution` | Claude Agent SDK invocation |
-| `task.post_hooks` | Safety-net commit, build/lint verification, PR creation |
+| `task.post_hooks` | Safety-net commit, lint verification, PR creation |
 
-Root span attributes (`task.id`, `repo.url`, `agent.model`, `agent.cost_usd`, `build.passed`, `pr.url`, etc.) enable CloudWatch querying and filtering.
+Root span attributes (`task.id`, `repo.url`, `agent.model`, `agent.cost_usd`, `lint.passed`, `pr.url`, etc.) enable CloudWatch querying and filtering.
 
 **Session correlation**: the AgentCore session ID propagates via OTEL baggage, linking custom spans to AgentCore's built-in session metrics in the CloudWatch GenAI Observability dashboard.
 
@@ -149,11 +149,11 @@ A CloudWatch dashboard (`BackgroundAgent-Tasks-${stackName}`, i.e. the base name
 - Task success rate and count by status
 - Cost per task and turns per task
 - Duration distribution
-- Build and lint pass rates
+- Lint pass rates and historical build pass rates
 - AgentCore built-in metrics (invocations, errors, latency)
 - The factory scoreboard, the first row: `ABCA/Factory` metric widgets that cover the last 30 days whatever time range the dashboard shows, for time to verified pull request, time to merged pull request, verified pull requests with no stop for a person, human touchpoints and spend per verified pull request, guardrail stops and blanket approvals, tasks finished per day by outcome, and pull requests merged and closed per day (see [Factory scoreboard](#factory-scoreboard))
 
-The "Task Success Rate (24h)" widget counts what the agent reported at the end of its own run: a task that stopped to ask a question and a pull request on a build that was already failing both count as success, and tasks that were cancelled or that the platform failed are not in it. The factory scoreboard row is the outcome view.
+The "Task Success Rate (24h)" widget counts what the agent reported at the end of its own run: a task that stopped to ask a question and a pull request without a recorded build result both count as success, and tasks that were cancelled or that the platform failed are not in it. The factory scoreboard row is the outcome view.
 
 The CloudWatch GenAI Observability console provides additional views: per-session traces, CPU/memory usage, trace timeline with custom spans, and transaction search by span attributes.
 
@@ -195,7 +195,7 @@ When an alarm is in `ALARM` and no notification arrives, follow [Troubleshooting
 
 ## Factory scoreboard
 
-The factory scoreboard shows whether the work handed to agents turns into verified pull requests and whether those are merged, how much human attention and money that takes, and whether it stayed inside the rules. One definition of what a finished task counts as (`cdk/src/handlers/shared/scoreboard.ts`) feeds three surfaces, the operator console, the `bgagent stats` command and CloudWatch, so all three count a task the same way. ABCA sees a task up to the pull request and its build verdict, and then reads once an hour what became of the pull request on GitHub: its first review, its change requests, and its merge or close. Nothing after the merge is in these numbers: deploy, a later revert and the outcome for customers.
+The factory scoreboard shows whether the work handed to agents turns into verified pull requests and whether those are merged, how much human attention and money that takes, and whether it stayed inside the rules. One definition of what a finished task counts as (`cdk/src/handlers/shared/scoreboard.ts`) feeds three surfaces, the operator console, the `bgagent stats` command and CloudWatch, so all three count a task the same way. ABCA sees a task up to the pull request, and then reads once an hour what became of the pull request on GitHub: its first review, its change requests, and its merge or close. Nothing after the merge is in these numbers: deploy, a later revert and the outcome for customers.
 
 ### Where the numbers appear
 
@@ -230,9 +230,9 @@ Every finished task has exactly one outcome:
 | Outcome | Console row | Rule |
 |---------|-------------|------|
 | `verified_pr` | Verified pull request | Asked for a new pull request, `COMPLETED`, has a pull request (`pr_url`), and `build_passed` is true |
-| `unverified_pr` | Pull request without a passed build | Asked for a new pull request, `COMPLETED`, has a pull request, and `build_passed` is false (the build was already failing before the change and still fails) or absent (the build command could not run, which is always the case in a repository that has neither a build command in its blueprint nor a `mise run build` task) |
+| `unverified_pr` | Pull request without a passed build | Asked for a new pull request, `COMPLETED`, has a pull request, and `build_passed` is false or absent. New tasks fall into this category even if the agent ran a successful build |
 | `no_new_pr` | Finished, no new pull request | Every other `COMPLETED` task: one that asked for a new pull request and stopped to ask a question instead, a follow-up on a pull request, a review, a restack, a task without a repository, an integration task |
-| `failed` | Failed | `FAILED`. This includes a change that broke a passing build, whose pull request stays on the record, and a task that never started |
+| `failed` | Failed | `FAILED`, including a task that never started |
 | `cancelled` | Cancelled | `CANCELLED` |
 | `timed_out` | Ran out of time | `TIMED_OUT` |
 
@@ -264,7 +264,7 @@ Each number but "Pull requests open for more than 7 days" is computed over the t
 | Second line of that tile: the first review by someone else | How many of those merged pull requests had a review by a person with write access to the repository, other than the pull request's author, and the median time to the first one | Start: the task finishes. Stop: the first such review (`pr_first_review_at`); one that came before the task finished counts as 0. It is recorded with the merge, so a pull request that is still open is not in it | `first_review_s`: `p50`, `p90` and `count`, in whole seconds | None |
 | Waited in line | Finished tasks that waited in the admission queue, of the finished tasks that waited in it or ran | Evidence: `queued_at`, `started_at`. A task that was cancelled while it waited, or failed because it waited too long, counts as having waited | `queued` | None |
 | Pull requests open for more than 7 days | Followed pull requests that were open at ABCA's last read, more than 7 days after their task finished. One number of the whole response, not of a period: it rests on the tasks of both periods, those that finished 7 to 14 days ago in the 7-day range and 7 to 60 days ago in the 30-day range | Evidence: `pr_state` and the task's finish time. A pull request that has not been read is not in it. The count is not known, and the page shows a dash with the reason, in two cases: the request did not read the whole earlier period, or pull requests are old enough to count and none of them has been read. With none old enough it is a known 0 | `open_over_7d`, a member of the response: `count`, and `task_ids` of the 10 whose task finished longest ago; or `null` | None |
-| Ended in a verified pull request | Verified pull requests, of the tasks that asked for a new pull request | Evidence: the outcome rules above. A repository with no build command to run never has a verified pull request, so its share is zero | `verified` | The count only: `TasksFinished` with `Outcome=verified_pr` |
+| Ended in a verified pull request | Verified pull requests, of the tasks that asked for a new pull request | Evidence: the outcome rules above. Only earlier runs with a recorded passing build contribute to this count | `verified` | The count only: `TasksFinished` with `Outcome=verified_pr` |
 | Merged, so far | Followed pull requests of the period that were merged before the period's end, of the ones ABCA has read on GitHub: merged, closed without merging or still open. The ones not read are outside the share, and with nothing read there is no value | Evidence: `pr_state`, `pr_closed_at`. Recent pull requests have had less time, so the share can still rise; the period before is counted as it stood at its own end | `pull_requests`: `merged`, `closed`, `open` and `unread` | The counts, not the share: `PullRequestsResolved` with `PrOutcome=merged` or `closed`, sum per day |
 | Merged without being sent back | Merged pull requests of the period with no change request by a reviewer with write access and no follow-up task that reworked them before the merge, of the merged pull requests of the period | Evidence: `pr_changes_requested`, and the rework rule of "Not reworked through ABCA, so far", compared with the merge time. Not counted: review comments without a change request, and a change request that was dismissed. Not visible: follow-ups by other people and fixes pushed by hand | `merged_clean` | None |
 | Not reworked through ABCA, so far | New pull requests of the period, verified or not, that no follow-up task reworked before the period's end, of those pull requests | Evidence: the repository and the pull request number. A follow-up task on the same pull request is rework unless it is known to have changed no code (`code_changed` false). Only rework requested through ABCA by the same user is visible, and a pull request whose number cannot be read is in neither count | `not_reworked` | None |

@@ -59,11 +59,6 @@
         "name": "implement"
       },
       {
-        "kind": "verify_build",
-        "name": "build",
-        "gate": "regression_only"
-      },
-      {
         "kind": "ensure_pr",
         "name": "open_pr",
         "strategy": "create"

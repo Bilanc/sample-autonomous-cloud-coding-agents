@@ -260,7 +260,8 @@ describe('EcsAgentCluster construct', () => {
     expect(byName.MISE_JOBS).toBe('8');
     expect(byName.JEST_MAX_WORKERS).toBe('50%');
     // A key the caller did NOT override keeps the platform value.
-    expect(byName.BUILD_VERIFY_TIMEOUT_S).toBe('3600');
+    expect(byName.LINT_VERIFY_TIMEOUT_S).toBe('3600');
+    expect(byName.BUILD_VERIFY_TIMEOUT_S).toBeUndefined();
   });
 
   test('the PLANNING def keeps the 20 GiB default (no EphemeralStorage — a clone+read planner needs no extra disk)', () => {
@@ -345,14 +346,14 @@ describe('EcsAgentCluster construct', () => {
     expect(execRoleRefs.size).toBe(1);
   });
 
-  test('the PLANNING def carries no BUILD_VERIFY_TIMEOUT_S (a read-only planner runs no build verify)', () => {
+  test('the PLANNING def carries no LINT_VERIFY_TIMEOUT_S', () => {
     const taskDefs = baseTemplate.findResources('AWS::ECS::TaskDefinition');
     const planningDef = Object.values(taskDefs).find(
       d => d.Properties.Cpu === '2048' && d.Properties.Memory === '8192',
     );
     expect(planningDef).toBeDefined();
     const env = planningDef!.Properties.ContainerDefinitions[0].Environment ?? [];
-    expect(env.some((e: { Name: string }) => e.Name === 'BUILD_VERIFY_TIMEOUT_S')).toBe(false);
+    expect(env.some((e: { Name: string }) => e.Name === 'LINT_VERIFY_TIMEOUT_S')).toBe(false);
     // …but the shared env (Bedrock, task table) IS present on the planning def too.
     expect(env.some((e: { Name: string }) => e.Name === 'CLAUDE_CODE_USE_BEDROCK')).toBe(true);
     expect(env.some((e: { Name: string }) => e.Name === 'TASK_TABLE_NAME')).toBe(true);
@@ -646,9 +647,8 @@ describe('EcsAgentCluster construct', () => {
             Match.objectLike({ Name: 'TASK_EVENTS_TABLE_NAME', Value: Match.anyValue() }),
             Match.objectLike({ Name: 'USER_CONCURRENCY_TABLE_NAME', Value: Match.anyValue() }),
             Match.objectLike({ Name: 'LOG_GROUP_NAME', Value: Match.anyValue() }),
-            // K14: ECS big-box substrate raises the build-verify cap so a
-            // slow-but-healthy CI-parity build isn't mis-flagged as a timeout.
-            Match.objectLike({ Name: 'BUILD_VERIFY_TIMEOUT_S', Value: '3600' }),
+            // Large repositories keep the longer timeout for lint.
+            Match.objectLike({ Name: 'LINT_VERIFY_TIMEOUT_S', Value: '3600' }),
           ]),
         }),
       ]),
@@ -662,7 +662,7 @@ describe('EcsAgentCluster construct', () => {
     // arrayWith objectLike each): a single arrayWith with multiple objectLike
     // entries is matched unreliably by the CDK assertions matcher, so each env
     // var gets its own hasResourceProperties call — which also pins each to the
-    // SAME build container (the one carrying BUILD_VERIFY_TIMEOUT_S).
+    // SAME build container (the one carrying LINT_VERIFY_TIMEOUT_S).
     const envHas = (name: string, value: string) =>
       baseTemplate.hasResourceProperties('AWS::ECS::TaskDefinition', {
         ContainerDefinitions: Match.arrayWith([
@@ -673,7 +673,7 @@ describe('EcsAgentCluster construct', () => {
       });
     envHas('MISE_JOBS', '1');
     envHas('JEST_MAX_WORKERS', '4');
-    envHas('BUILD_VERIFY_TIMEOUT_S', '3600');
+    envHas('LINT_VERIFY_TIMEOUT_S', '3600');
   });
 
   test('includes MEMORY_ID in container env when provided', () => {

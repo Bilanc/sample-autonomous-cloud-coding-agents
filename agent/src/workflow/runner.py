@@ -8,7 +8,7 @@ is unchanged). See WORKFLOWS.md §"The agent-side step runner".
 
 The runner is the structural replacement for the hardcoded ``task_type``
 branches that were scattered through ``pipeline.py``: each existing helper
-(``setup_repo``, ``run_agent``, ``verify_build``, ``ensure_pr``, …) becomes a
+(``setup_repo``, ``run_agent``, ``verify_lint``, ``ensure_pr``, …) becomes a
 *step handler* keyed by ``StepKind`` in ``STEP_HANDLERS``. ``run_workflow``
 executes the steps in order, honours each step's ``on_failure`` policy, emits a
 progress milestone at both boundaries of a step (``step:<name>:start``, then
@@ -179,9 +179,8 @@ _WORKFLOW_STATE_FILE = "workflow_state.json"
 # Steps a resumed run may skip wholesale. The bar is deliberately narrow: a step
 # is only skippable if its *entire* product is captured in the checkpoint
 # ``data`` and re-applied to the context by ``ctx.record`` (which merges ``data``
-# into ``ctx.artifacts``). ``verify_build``/``verify_lint`` qualify — their whole
-# product is the ``build_passed``/``lint_passed`` boolean that ``ensure_pr`` later
-# reads from ``ctx.artifacts``.
+# into ``ctx.artifacts``). Only ``verify_lint`` qualifies. Its entire output
+# is the ``lint_passed`` boolean that ``ensure_pr`` reads from ``ctx.artifacts``.
 #
 # ``clone_repo`` and ``hydrate_context`` are deliberately NOT here even though
 # they are deterministic: they populate in-memory products (``ctx.setup``,
@@ -194,7 +193,6 @@ _WORKFLOW_STATE_FILE = "workflow_state.json"
 # ``ensure_pr``, ``post_review``, ``deliver_artifact``) also always re-run: they
 # carry their own idempotency keys (PR branch, review id, artifact S3 key) and
 # the agent loop resumes via its persisted SDK session UUID, not from turn 0.
-_RESUMABLE_SKIP_KINDS = frozenset({"verify_build", "verify_lint"})
 
 
 class WorkflowCheckpoint:
@@ -308,7 +306,7 @@ def run_workflow(
         if only_kinds is not None and step.kind not in only_kinds:
             continue
 
-        if step.kind in _RESUMABLE_SKIP_KINDS and key in completed:
+        if step.kind == "verify_lint" and key in completed:
             prior = completed[key]
             if prior.succeeded:
                 log("WORKFLOW", f"step {key!r} already completed — skipping (resume)")
@@ -405,7 +403,7 @@ def _handle_clone_repo(step: Step, ctx: StepContext) -> StepOutcome:
         kind=step.kind,
         name=_step_key(step),
         status="succeeded",
-        data={"branch": setup.branch, "build_before": setup.build_before, "reused": reused},
+        data={"branch": setup.branch, "reused": reused},
     )
 
 
@@ -499,22 +497,11 @@ def _handle_run_agent(step: Step, ctx: StepContext) -> StepOutcome:
 def gate_status(
     *, passed: bool, gate: str | None, read_only: bool, was_passing_before: bool
 ) -> StepStatus:
-    """Map a verify result + the step's ``gate`` to a step status.
+    """Resolve a lint result for the step runner and the coding pipeline.
 
-    Single place the verify-gate semantics live, shared by ``verify_build`` and
-    ``verify_lint`` (the two were near-identical twins that had drifted on the
-    ``read_only`` rule). It is also the implementation behind the coding lane's
-    inline post-hook gating (``pipeline._apply_post_hook_gates``), so both lanes
-    honor a step's declared ``gate`` through this one function:
-
-    - ``informational`` (or a ``read_only`` workflow) — never gates.
-    - ``strict`` — any failure gates.
-    - ``regression_only`` **and the unset default** — fail only on a *regression*
-      (was passing before, fails now); a check that was already red before the
-      agent ran is not a regression and does not gate. This matches the legacy
-      pipeline behavior of ``build_ok = passed or not build_before`` — which was
-      regression-only for *every* task — so an unset gate agrees with the legacy
-      path rather than defaulting to the stricter ``strict``.
+    Read-only workflows and informational steps never fail on lint. A strict
+    gate fails on any lint error. The default regression-only gate fails only
+    when lint passed before the agent ran and failed afterwards.
     """
     if passed:
         return "succeeded"
@@ -524,37 +511,6 @@ def gate_status(
         return "failed"
     # regression_only (explicit) and the unset default: gate only a regression.
     return "failed" if was_passing_before else "succeeded"
-
-
-def _handle_verify_build(step: Step, ctx: StepContext) -> StepOutcome:
-    """Run the repo's build command (default ``mise run build``); gating is the step's ``gate``."""
-    from post_hooks import verify_build
-
-    repo_dir = ctx.setup.repo_dir if ctx.setup else ""
-    outcome = verify_build(repo_dir, ctx.config.build_command)
-    passed = outcome.passed
-    # was_passing_before defaults True (assume green-before, so a post-agent
-    # failure IS a regression) — the same conservative default pipeline.py uses.
-    was_passing_before = ctx.setup is None or ctx.setup.build_before is not False
-    status = gate_status(
-        passed=passed,
-        gate=step.gate,
-        read_only=ctx.workflow.read_only,
-        was_passing_before=was_passing_before,
-    )
-    # Distinguish a timeout from a genuine red build in the step error too.
-    fail_reason = (
-        "post-agent build timed out"
-        if outcome.timed_out
-        else "post-agent build failed (regression)"
-    )
-    return StepOutcome(
-        kind=step.kind,
-        name=_step_key(step),
-        status=status,
-        error=None if status == "succeeded" else fail_reason,
-        data={"build_passed": passed},
-    )
 
 
 def _handle_verify_lint(step: Step, ctx: StepContext) -> StepOutcome:
@@ -605,7 +561,6 @@ def _handle_ensure_pr(step: Step, ctx: StepContext) -> StepOutcome:
     pr_url = ensure_pr(
         ctx.config,
         ctx.setup,
-        ctx.artifacts.get("build_passed"),
         lint_passed,
         agent_result=ctx.agent_result,
         strategy=strategy,
@@ -664,7 +619,6 @@ STEP_HANDLERS: dict[str, StepHandler] = {
     "clone_repo": _handle_clone_repo,
     "hydrate_context": _handle_hydrate_context,
     "run_agent": _handle_run_agent,
-    "verify_build": _handle_verify_build,
     "verify_lint": _handle_verify_lint,
     "ensure_pr": _handle_ensure_pr,
     "post_review": _handle_post_review,

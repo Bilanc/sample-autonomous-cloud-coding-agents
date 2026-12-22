@@ -93,9 +93,9 @@ If you use a custom `compute.runtimeArn` or `credentials.githubTokenSecretArn`, 
 
 #### Build and lint commands
 
-The shipped workflows let the agent decide when to build. The prompt names the repository's `pipeline.buildCommand` (default `mise run build`) and `pipeline.lintCommand` (default `mise run lint`). Set these to match the commands your repository uses. Lint checks still run independently.
+The agent decides when to build. The prompt names the repository's `pipeline.buildCommand` (default `mise run build`) and `pipeline.lintCommand` (default `mise run lint`). Set these to match the commands your repository uses. Lint checks still run independently.
 
-Setting a build command alone does not enable automatic builds. To compare the build before and after the agent's changes, declare a `verify_build` step in a [custom workflow](../design/WORKFLOWS.md). Its default `regression_only` gate fails the task when a previously passing build fails.
+ABCA does not run the build command automatically or record a pass or fail for builds the agent runs. This applies to [custom workflows](../design/WORKFLOWS.md) too.
 
 Redeploy after changing Blueprints: `mise //cdk:deploy`. A redeploy writes the overrides a definition declares. It does not clear one that was deleted from the definition: see [Removing a per-repo override](./USER_GUIDE.md#removing-a-per-repo-override).
 

@@ -140,7 +140,7 @@ Two requests named these things in their own words. What stands for each of them
 | PRs opened | New pull requests: the outcomes `verified_pr` and `unverified_pr` |
 | Merge rate | "Merged, so far" |
 | Median revision cycles | None. "Merged without being sent back" is the nearest, and the change requests of each pull request are recorded |
-| CI pass rate | "Ended in a verified pull request": the repository's build command passed in the agent's session, which is not a check on GitHub |
+| CI pass rate | "Ended in a verified pull request" counts earlier runs with a recorded passing build. New runs leave the build result unset |
 | Cost totals | The recorded spend of the coding tasks, and "Spend per verified pull request" |
 | `GET /stats` returning JSON aggregates | `GET /v1/tasks?view=scoreboard` |
 | `--since 30d`, and `--format table` or `json` | `--range 7d` or `30d`, no other length, and `--output text` or `json`, as the other commands spell it |

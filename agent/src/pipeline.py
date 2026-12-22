@@ -41,7 +41,6 @@ from post_hooks import (
     ensure_committed,
     ensure_pr,
     reconcile_agent_branch,
-    verify_build,
     verify_lint,
 )
 from progress_writer import _ProgressWriter
@@ -58,7 +57,6 @@ from telemetry import (
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-    from post_hooks import VerifyOutcome
     from workflow import Workflow
 
 _SDK_NO_RESULT_MESSAGE = (
@@ -282,7 +280,7 @@ def _deliver_plan_artifact(
 
     Such a workflow is one whose primary terminal outcome is an ARTIFACT — a
     document — rather than a PR. It clones the repo for context but produces no code
-    change, so the build/PR post-hooks do not apply. This uploads the agent's final
+    change, so the lint/PR post-hooks do not apply. This uploads the agent's final
     result text via the SAME ``deliver_artifact`` uploader web-research uses
     (``artifacts/{task_id}/``), returning the ``s3://`` URI. Raises on delivery
     failure — delivery is the terminal side effect, so a failure must surface as a
@@ -420,7 +418,7 @@ def _run_repoless_task(
 ) -> dict:
     """Run a repo-less workflow (#248 Phase 3) and return the result dict.
 
-    No clone / build / PR: the workflow runner drives the full repo-less step
+    No clone / lint / PR: the workflow runner drives the full repo-less step
     list (``hydrate_context`` → ``run_agent`` → ``deliver_artifact``) inside the
     container, then a terminal ``TaskResult`` is assembled and persisted. The
     deliver_artifact step uploads the agent's result text to ``artifacts/{task_id}/``
@@ -505,10 +503,7 @@ def _run_repoless_task(
         return _acknowledge_cancel(config, agent_result, trajectory, progress, "Delivery")
 
     duration = time.time() - start_time
-    # No build/PR for a repo-less task; build_ok is vacuously true.
-    overall_status, result_error = _resolve_overall_task_status(
-        agent_result, build_ok=True, pr_url=None
-    )
+    overall_status, result_error = _resolve_overall_task_status(agent_result, pr_url=None)
 
     # Delivery gate: deliver_artifact is the workflow's side-effecting terminal
     # step. WORKFLOWS.md defines primary:artifact success as "agent-success AND
@@ -583,116 +578,23 @@ def _run_repoless_task(
     return result_dict
 
 
-def _run_post_verification(
-    config: TaskConfig, setup: RepoSetup, workflow: Workflow | None, progress: _ProgressWriter
-) -> tuple[VerifyOutcome | None, bool]:
-    """Run the checks selected for this repository and preserve a missing build verdict."""
-    build = None
-    if config.has_build_step:
-        _step_milestone(workflow, "verify_build", "start", progress)
-        outcome = verify_build(setup.repo_dir, config.build_command)
-        # An unavailable command provides no verdict. Keep real failures,
-        # including timeouts and host failures, for task status resolution.
-        if not outcome.inert:
-            build = outcome
-            _step_milestone(
-                workflow, "verify_build", "succeeded" if build.passed else "failed", progress
-            )
-
-    # Repeating a missing lint command would report a spurious failure.
-    if setup.lint_gate_inert:
-        log("POST", "Skipping post-agent lint verification (lint gating is INERT for this repo)")
-        return build, True
-    return build, verify_lint(setup.repo_dir, config.lint_command).passed
-
-
-def _apply_post_hook_gates(
-    workflow: Workflow | None,
-    *,
-    read_only: bool,
-    build_passed: bool | None,
-    lint_passed: bool,
-    build_before: bool | None,
-    lint_before: bool,
+def _lint_gate_passes(
+    workflow: Workflow | None, *, read_only: bool, lint_passed: bool, lint_before: bool
 ) -> bool:
-    """Resolve the coding lane's post-hook verify gates against the workflow (#301).
-
-    Decision (issue #301 acceptance criteria): the inline post-hook path
-    CONSULTS each declared ``verify_build`` / ``verify_lint`` step's ``gate``
-    through the runner's ``gate_status`` — the single place gate semantics live —
-    rather than routing the post-hooks through the runner's step handlers.
-    Routing through the runner would also change failure-path side effects (a
-    gating ``verify_build`` with ``on_failure: fail`` stops the runner *before*
-    ``ensure_pr``, stranding committed work with no PR), which is the broader
-    half-migrated-runner unification the issue defers. Here the inline ordering
-    (verify → ensure_pr always runs) is preserved; only the task verdict honors
-    the declared gate.
-
-    Per-step semantics:
-
-    - A declared step gates per its ``gate`` (``strict`` | ``regression_only`` |
-      ``informational``; unset = ``regression_only``), but only when its
-      ``on_failure`` is ``fail`` — ``continue``/``skip_remaining`` steps are
-      advisory for the task verdict, matching the runner.
-    - Only declared steps with a result can gate. An omitted build leaves no
-      verdict, even if the repository has a configured build command.
-    """
+    """Only a workflow with a required lint step can fail the task on lint."""
     from workflow import gate_status
 
-    steps = list(workflow.steps) if workflow is not None else []
-    gates_ok = True
-    for kind, passed, was_passing_before in (
-        ("verify_build", build_passed, build_before),
-        ("verify_lint", lint_passed, lint_before),
-    ):
-        step = next((s for s in steps if s.kind == kind), None)
-        if step is None or passed is None:
-            continue
-        status = gate_status(
-            passed=passed,
-            gate=step.gate,
-            read_only=read_only,
-            # A missing baseline cannot establish a pre-existing failure.
-            was_passing_before=was_passing_before is not False,
+    if workflow is None:
+        return True
+    step = next((s for s in workflow.steps if s.kind == "verify_lint"), None)
+    if step is None or step.on_failure != "fail":
+        return True
+    return (
+        gate_status(
+            passed=lint_passed, gate=step.gate, read_only=read_only, was_passing_before=lint_before
         )
-        if passed:
-            continue
-        label = step.gate or "regression_only"
-        if status == "succeeded":
-            if read_only:
-                log("INFO", f"read-only workflow: {kind} failed — informational only, not gating")
-            elif step.gate == "informational":
-                log("INFO", f"{kind} failed — gate=informational, not gating")
-            else:
-                log(
-                    "WARN",
-                    f"Post-agent {kind} failed, but it was already failing before "
-                    "agent changes — not counting as regression",
-                )
-        elif step.on_failure == "fail":
-            log("WARN", f"{kind} failed — gate={label} gates the task")
-            gates_ok = False
-        else:
-            log(
-                "INFO", f"{kind} failed — gate={label} but on_failure={step.on_failure}, not gating"
-            )
-    return gates_ok
-
-
-def _step_milestone(workflow: Workflow | None, kind: str, phase: str, progress) -> None:
-    """Emit ``step:<name>:<phase>`` for the step of ``kind`` that ``workflow`` declares.
-
-    The workflow runner emits these around every step it runs, but on the repo
-    lane it runs the agent step only: the build and the pull request are inline
-    post-hooks. Without their milestones the events of a coding task go from the
-    agent straight to ``pr_created``, and a watcher cannot tell that the build is
-    running (the console's "Checking" stage). The name is the runner's: the
-    step's ``name``, else its ``kind``. Nothing is emitted for a step the
-    workflow does not declare, or when the workflow could not be reloaded.
-    """
-    step = next((s for s in workflow.steps if s.kind == kind), None) if workflow else None
-    if step is not None:
-        progress.write_agent_milestone(f"step:{step.name or step.kind}:{phase}")
+        == "succeeded"
+    )
 
 
 def _starts_with_needs_input_marker(result_text: str | None) -> bool:
@@ -718,39 +620,13 @@ def _strip_needs_input_marker(result_text: str) -> str:
 def _resolve_overall_task_status(
     agent_result: AgentResult,
     *,
-    build_ok: bool,
     pr_url: str | None,
-    build_timed_out: bool = False,
-    build_infra_failed: bool = False,
+    lint_ok: bool = True,
 ) -> tuple[str, str | None]:
-    """Map agent outcome + build gate to (overall_status, error_for_task_result).
-
-    ``build_timed_out`` distinguishes a build-gate failure that was actually a
-    TIMEOUT (the verify command exceeded its wall-clock ceiling and was killed)
-    from a genuine red build. When the agent itself finished cleanly but the
-    build gate failed ONLY because it timed out, the error_message carries a
-    ``build_ok=timeout`` marker so the platform surfaces "build timed out"
-    rather than the misleading "build/tests failed".
-
-    ``build_infra_failed`` marks a build KILLED by an environment fault (out of
-    disk / OOM) — we could not VERIFY the code on this host. This forces an error
-    verdict EVEN IF the regression-only gate would otherwise pass (a build that
-    was also infra-killed BEFORE the agent looks "already red → not a regression",
-    which would wrongly report ✅ success on unverified code — an observed false
-    ✅). The ``build_ok=infra`` marker makes the platform surface a retryable
-    infrastructure fault, not "build/tests failed" or a bogus success.
-    """
+    """Combine the agent outcome and any required lint check."""
     agent_status = agent_result.status
     err = agent_result.error
-
-    # Infra-killed build (ENOSPC/OOM) → we have NO valid build verdict. Surface a
-    # retryable infra fault regardless of the regression gate, so it neither reads
-    # as a false ✅ (regression-only saw red-before+red-after) nor as "your build
-    # failed". Checked before the success short-circuit for exactly that reason.
-    if build_infra_failed and agent_status in ("success", "end_turn"):
-        return "error", (f"Task did not succeed (agent_status={agent_status!r}, build_ok=infra)")
-
-    if agent_status in ("success", "end_turn") and build_ok:
+    if agent_status in ("success", "end_turn") and lint_ok:
         return "success", err
 
     # #251 carry-path: a hook may have detected an environmental blocker mid-run
@@ -769,11 +645,6 @@ def _resolve_overall_task_status(
                 "INFO",
                 f"No ResultMessage from SDK (agent_status=unknown); pr_url present: {pr_url}",
             )
-        if build_ok:
-            log(
-                "INFO",
-                "No ResultMessage from SDK; build_ok=True (informational; task still failed)",
-            )
         # An egress denial that kills the agent's outbound calls is a likely
         # cause of a missing ResultMessage — prefer the specific blocker reason
         # over the generic SDK-no-result message when both are present.
@@ -782,18 +653,11 @@ def _resolve_overall_task_status(
         merged = f"{err}; {_SDK_NO_RESULT_MESSAGE}" if err else _SDK_NO_RESULT_MESSAGE
         return "error", merged
 
-    if not err:
-        # #251: a latched blocker (e.g. egress_denied naming a host) is the more
-        # specific, authoritative terminal reason — prefer it over the generic
-        # build-gate copy so the classifier attaches the precise remedy.
-        if blocker:
-            return "error", blocker
-        # The agent finished cleanly but the build gate failed. If that failure
-        # was a TIMEOUT, mark it distinctly (``build_ok=timeout``) so the
-        # platform's failure copy reads "timed out", not "build/tests failed".
-        build_marker = "timeout" if build_timed_out else build_ok
-        err = f"Task did not succeed (agent_status={agent_status!r}, build_ok={build_marker})"
-    return "error", err
+    if err or blocker:
+        return "error", err or blocker
+    if agent_status in ("success", "end_turn"):
+        return "error", "Lint verification failed"
+    return "error", f"Task did not succeed (agent_status={agent_status!r})"
 
 
 def _branch_has_new_commits(repo_dir: str, default_branch: str, branch: str) -> bool:
@@ -1254,7 +1118,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                     prompt = assemble_prompt(config)
 
             # Repo-less path (#248 Phase 3): a knowledge workflow has no repo to
-            # clone, build, or PR. Drive its steps (hydrate_context → run_agent →
+            # clone, lint, or PR. Drive its steps (hydrate_context → run_agent →
             # deliver_artifact) through the workflow runner and assemble the
             # terminal result, skipping the repo-coupled segment below entirely.
             #
@@ -1265,7 +1129,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
             # the agent skip the clone while the prompt promised a repo — the two
             # halves disagreed (PR review #296 finding #3). So take the repo-less
             # path only when no repo was actually supplied; when a repo IS present
-            # it is hydrated as context exactly like a coding task (clone → build →
+            # it is hydrated as context exactly like a coding task (clone → lint →
             # PR), honoring the repo-bound prompt the orchestrator built.
             if not config.requires_repo and not config.repo_url:
                 return _run_repoless_task(
@@ -1344,10 +1208,8 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                 config.channel_metadata,
             )
 
-            with task_span("task.repo_setup") as setup_span:
+            with task_span("task.repo_setup"):
                 setup = setup_repo(config, progress=progress)
-                if setup.build_before is not None:
-                    setup_span.set_attribute("build.before", setup.build_before)
             progress.write_agent_milestone("repo_setup_complete", f"branch={setup.branch}")
 
             system_prompt = build_system_prompt(config, setup, hc, system_prompt_overrides)
@@ -1503,7 +1365,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
 
             # A REPO-FUL workflow whose primary terminal outcome is an ARTIFACT
             # clones the repo for context but produces a document, not a PR. Skip
-            # the build/PR post-hooks and deliver the agent's result text as the
+            # the lint/PR post-hooks and deliver the agent's result text as the
             # artifact.
             #
             # No workflow currently shipped takes this branch — the repo-ful
@@ -1527,7 +1389,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
             # Clarify-before-spend (UX #4): a writeable, PR-producing task
             # (new_task) whose agent judged the request too ambiguous to
             # implement emits NEEDS_INPUT_MARKER on the first line of its final
-            # message. Treat that as a HOLD: no build, no commit, no PR — the
+            # message. Treat that as a HOLD: no lint, no commit, no PR — the
             # deliverable is the clarifying question, surfaced by the platform as
             # "needs input" rather than a finished task, so we don't charge for a
             # guess. Scoped OFF for artifact workflows (they emit a document, not a
@@ -1548,18 +1410,16 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
             )
 
             # Post-hooks (agent_result is guaranteed set by the try/except above)
-            build_outcome = None
-            build_passed = None
             with task_span("task.post_hooks") as post_span:
                 if needs_input:
-                    # Hold-and-ask: skip build/lint/PR entirely. The agent asked a
+                    # Hold-and-ask: skip lint/PR entirely. The agent asked a
                     # question and made no changes; there is nothing to verify or ship.
                     lint_passed = True
                     safety_committed = False
                     pr_url = None
                     log("POST", "Clarify-before-spend: agent asked for input — holding (no PR)")
                 elif artifact_workflow:
-                    # Plan-only task: no build/lint/PR gate — the plan IS the deliverable.
+                    # Plan-only task: no lint/PR gate — the plan IS the deliverable.
                     lint_passed = True
                     safety_committed = False
                     pr_url = None
@@ -1573,7 +1433,7 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                     # `git checkout -b <own-branch>` and commits/opens its PR
                     # there — observed in practice),
                     # re-point the platform branch at the agent's HEAD so the
-                    # safety-net commit, build verify, PR, and push below all run on
+                    # safety-net commit, lint, PR, and push below all run on
                     # the branch the platform tracks. No-op on the healthy case
                     # (agent stayed on the platform branch). Skip for read-only
                     # (no commit/PR to deliver). The delivery gate stays as the
@@ -1586,18 +1446,20 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                     )
                     post_span.set_attribute("safety_net.committed", safety_committed)
 
-                    build_outcome, lint_passed = _run_post_verification(
-                        config, setup, _workflow, progress
+                    # Repeating a missing default lint command would report a spurious failure.
+                    lint_passed = (
+                        setup.lint_gate_inert
+                        or verify_lint(setup.repo_dir, config.lint_command).passed
                     )
-                    if build_outcome is not None:
-                        build_passed = build_outcome.passed
-                        post_span.set_attribute("build.passed", build_passed)
-                        root_span.set_attribute("build.passed", build_passed)
-                    _step_milestone(_workflow, "ensure_pr", "start", progress)
+                    if _workflow:
+                        pr_step = next((s for s in _workflow.steps if s.kind == "ensure_pr"), None)
+                        if pr_step is not None:
+                            progress.write_agent_milestone(
+                                f"step:{pr_step.name or pr_step.kind}:start"
+                            )
                     pr_url = ensure_pr(
                         config,
                         setup,
-                        build_passed,
                         lint_passed,
                         agent_result=agent_result,
                         strategy=ensure_pr_strategy,
@@ -1606,42 +1468,17 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                     post_span.set_attribute("pr.url", pr_url or "")
             if pr_url:
                 progress.write_agent_milestone("pr_created", pr_url)
-                # An explicitly failed build keeps the Jira issue in progress (#572).
-                if build_passed is not False:
-                    transition_pr_opened(
-                        config.channel_source,
-                        config.channel_metadata,
-                    )
-                else:
-                    log(
-                        "TASK",
-                        "Jira card NOT moved to In Review — PR opened with a FAILED build "
-                        "(build_ok=False); leaving it In Progress with the failure comment (#9a).",
-                    )
+                transition_pr_opened(config.channel_source, config.channel_metadata)
 
-            # Overall status: do not infer success from PR/build when the SDK never
-            # emitted ResultMessage (agent_status=unknown) — that masks protocol gaps.
-            # Gating honors each verify step's declared ``gate`` via the runner's
-            # gate_status (#301).
-            build_ok = _apply_post_hook_gates(
-                _workflow,
-                read_only=workflow_read_only,
-                build_passed=build_passed,
-                lint_passed=lint_passed,
-                build_before=setup.build_before,
-                lint_before=setup.lint_before,
-            )
             overall_status, result_error = _resolve_overall_task_status(
                 agent_result,
-                build_ok=build_ok,
                 pr_url=pr_url,
-                build_timed_out=build_outcome is not None and build_outcome.timed_out,
-                # A read-only workflow never gates (WORKFLOWS.md) and changes no
-                # code, so a build killed by the host leaves nothing unverified:
-                # a review that is already posted must not be reported FAILED.
-                build_infra_failed=build_outcome is not None
-                and build_outcome.infra_failed
-                and not workflow_read_only,
+                lint_ok=_lint_gate_passes(
+                    _workflow,
+                    read_only=workflow_read_only,
+                    lint_passed=lint_passed,
+                    lint_before=setup.lint_before,
+                ),
             )
             # Delivery gate: a create-strategy new-work task that
             # reported success but opened no PR AND landed no commit shipped
@@ -1755,9 +1592,6 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                 status=overall_status,
                 **_agent_result_fields(agent_result),
                 pr_url=pr_url,
-                # None, not True, for a build whose command could not run: the
-                # gate did not run, and write_terminal then stores no verdict.
-                build_passed=build_passed,
                 lint_passed=lint_passed,
                 duration_s=round(duration, 1),
                 task_id=config.task_id,

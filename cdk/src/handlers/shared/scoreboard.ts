@@ -258,7 +258,7 @@ function outcomeOf(task: ScoreboardTask, newWork: boolean): TaskOutcome {
   if (task.status === TaskStatus.TIMED_OUT) return 'timed_out';
   // COMPLETED also covers a clarify hold and every task that works on an existing pull request.
   if (!newWork || !isSet(task.pr_url)) return 'no_new_pr';
-  // An absent verdict means the build command could not run: the pull request is not verified.
+  // Only historical tasks can have a platform build verdict. Agent-run builds leave it absent.
   return task.build_passed === true ? 'verified_pr' : 'unverified_pr';
 }
 

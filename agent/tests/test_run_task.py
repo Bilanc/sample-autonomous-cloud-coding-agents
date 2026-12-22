@@ -48,15 +48,13 @@ def _run_task(
     *,
     setup: RepoSetup | None = None,
     setup_error: Exception | None = None,
-    build: VerifyOutcome | None = None,
     agent_notes: str | None = None,
     **task_fields,
 ) -> SimpleNamespace:
     """Run task ``t-1`` on repository ``o/r`` with the repository setup, the agent
     and the post-hooks stubbed.
 
-    ``agent_result`` is what the agent returns (a success by default), ``build``
-    what the post-agent build returns (passed by default) and ``agent_notes`` the
+    ``agent_result`` is what the agent returns (a success by default) and ``agent_notes`` the
     "Agent notes" section of the pull request. ``ensure_pr`` answers ``_PR_URL``.
     ``setup_error`` is what the repository setup raises instead of returning.
     The stubbed agent starts in the environment the runner prepares for the real
@@ -96,9 +94,6 @@ def _run_task(
         patch("pipeline.task_state") as task_state,
         patch("pipeline.reconcile_agent_branch") as run.reconcile_agent_branch,
         patch("pipeline.ensure_committed", return_value=False) as run.ensure_committed,
-        patch(
-            "pipeline.verify_build", return_value=build or VerifyOutcome(passed=True)
-        ) as run.verify_build,
         patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)) as run.verify_lint,
         patch("pipeline.ensure_pr", return_value=_PR_URL) as run.ensure_pr,
         patch("pipeline._extract_agent_notes", return_value=agent_notes),
@@ -163,9 +158,7 @@ class TestTaskFieldsReachWhatUsesThem:
 
         # Then the agent can choose to build and the platform records no build verdict
         assert build_command in run.system_prompt
-        run.verify_build.assert_not_called()
-        assert run.result["build_passed"] is None
-        assert run.ensure_pr.call_args.args[2] is None
+        assert "build_passed" not in run.result
         run.verify_lint.assert_called_once_with(_CLONE, lint_command)
 
 
@@ -216,7 +209,6 @@ class TestWhichRunsAreHeldForInput:
             setup=RepoSetup(repo_dir=str(tmp_path), branch="bgagent/test/branch"),
         )
 
-        run.verify_build.assert_not_called()
         run.ensure_pr.assert_not_called()
         # What the platform reads as "asked a question": nothing changed, and an
         # answer. The requester is shown the question without the marker.
@@ -226,7 +218,6 @@ class TestWhichRunsAreHeldForInput:
     def test_task_whose_agent_asked_nothing_is_not_held(self):
         run = _run_task(_agent_succeeded(result_text="The login page caches its queries now."))
 
-        run.verify_build.assert_not_called()
         run.ensure_pr.assert_called_once()
 
     def test_iteration_on_a_pull_request_is_not_held(self):
@@ -239,7 +230,6 @@ class TestWhichRunsAreHeldForInput:
             pr_number="7",
         )
 
-        run.verify_build.assert_not_called()
         run.ensure_pr.assert_called_once()
 
 
@@ -266,17 +256,6 @@ class TestPostHooksOfAPullRequestTask:
         # safety-net commit may run on the pull request under review.
         assert run.reconcile_agent_branch.called is writes
         assert run.ensure_committed.called is writes
-
-
-class TestBuildThatRanIntoItsTimeLimit:
-    @pytest.mark.usefixtures("workflow_with_build_step")
-    def test_task_fails_with_the_timeout_marker(self):
-        # The build was killed at its time limit, which is not a failed build. The
-        # platform tells the two apart by this marker in the task's error.
-        run = _run_task(build=VerifyOutcome(passed=False, timed_out=True))
-
-        assert run.result["status"] == "error"
-        assert "build_ok=timeout" in run.result["error"]
 
 
 class TestWhatIsWrittenToMemory:
@@ -313,12 +292,11 @@ class TestWhatIsWrittenToMemory:
         assert run.result["memory_written"] is True
 
 
-@pytest.mark.usefixtures("workflow_with_build_step")
 class TestHowAFinishedTaskIsRecorded:
     """The terminal write is the record of the task: the API and the notifications
     read its status from it, the budget roll-up its cost."""
 
-    def test_green_build_with_a_pull_request_is_recorded_as_completed(self):
+    def test_pull_request_is_recorded_as_completed(self):
         run = _run_task()
 
         run.write_terminal.assert_called_once()
@@ -327,26 +305,25 @@ class TestHowAFinishedTaskIsRecorded:
         expected = {
             "status": "success",
             "pr_url": _PR_URL,
-            "build_passed": True,
             "lint_passed": True,
             "cost_usd": 0.01,
             "turns_attempted": 2,
         }
         assert {name: record[name] for name in expected} == expected
 
-    def test_build_that_regressed_is_recorded_as_failed(self):
-        # The build passed before the agent ran and fails after it.
+    def test_failed_agent_run_is_recorded_as_failed(self):
+        # Given an agent error on a Linear task
+        error = AgentResult(status="error", error="Agent failed")
+
+        # When the pipeline saves a pull request after the error
         run = _run_task(
-            build=VerifyOutcome(passed=False),
+            agent_result=error,
             channel_source="linear",
             channel_metadata={"linear_issue_id": "iss-1"},
         )
 
-        _task_id, status, record = run.write_terminal.call_args.args
-        assert status == "FAILED"
-        assert record["build_passed"] is False
-        # The Linear issue gets the failure mark in place of the eyes posted at the
-        # start, although a pull request was opened for the red build.
+        # Then the task and Linear reaction both show failure
+        assert run.write_terminal.call_args.args[1] == "FAILED"
         finished = run.react_task_finished.call_args.kwargs
         assert finished["success"] is False
         assert finished["started_reaction_id"] == "reaction-42"

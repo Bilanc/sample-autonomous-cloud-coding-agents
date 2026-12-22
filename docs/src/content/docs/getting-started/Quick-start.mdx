@@ -78,7 +78,7 @@ See the [CLI README](https://github.com/aws-samples/sample-autonomous-cloud-codi
 
 ## Step 2 - Prepare a repository
 
-The agent works by cloning a GitHub repository, creating a branch, making code changes, running the build and tests, and opening a pull request. This means it needs **write access** to a real repository you control.
+The agent works by cloning a GitHub repository, creating a branch, making code changes, choosing which checks to run, and opening a pull request. This means it needs **write access** to a real repository you control.
 
 The Quick Start uses [`awslabs/agent-plugins`](https://github.com/awslabs/agent-plugins) — a lightweight sample repo designed for testing the platform. **You must fork it to your own GitHub account** before continuing; do not point the platform at the upstream `awslabs/agent-plugins` repo unless you have direct write access there (most users do not).
 
@@ -462,7 +462,7 @@ Here is what the platform did after you ran `bgagent submit`:
 1. **Task creation** - The CLI authenticated via Cognito and sent a `POST /v1/tasks` request. The API validated the request, checked idempotency, and stored a task record in DynamoDB with status `SUBMITTED`.
 2. **Orchestration** - The durable orchestrator picked up the task and ran admission control (concurrency limits). It then ran **pre-flight checks** - calling the GitHub API to verify your token can access the repository with push permissions. If the token were read-only, the task would have failed here with a clear error instead of failing later inside the agent.
 3. **Context hydration** - The orchestrator assembled the agent's prompt: your task description, any repository memory from past tasks, and the system prompt that defines the agent's behavioral contract. The task transitioned to `HYDRATING`.
-4. **Agent execution** - An isolated MicroVM started via AgentCore Runtime. The agent cloned your repository, created a branch (`bgagent/<task-id>/<description-slug>`), made the requested changes, ran `mise run build` to verify the build passes, committed incrementally, and opened a pull request. The task transitioned to `RUNNING`.
+4. **Agent execution** - An isolated MicroVM started via AgentCore Runtime. The agent cloned your repository, created a branch (`bgagent/<task-id>/<description-slug>`), made the requested changes, chose which checks to run, committed incrementally, and opened a pull request. The task transitioned to `RUNNING`.
 5. **Finalization** - The orchestrator detected the agent finished, recorded the PR URL, cost, and duration on the task record, and transitioned to `COMPLETED`.
 
 ## Common errors

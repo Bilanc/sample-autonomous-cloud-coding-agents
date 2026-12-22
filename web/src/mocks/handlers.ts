@@ -121,15 +121,14 @@ function simulatedRun(task: TaskDetail, startMs: number): ScheduledChange[] {
   return [
     step(2, 'hydration_started', {}, { status: 'HYDRATING' }),
     step(4, 'session_started', {}, { status: 'RUNNING', compute_type: 'agentcore', started_at: new Date(at(4)).toISOString(), agent_heartbeat_at: new Date(at(4)).toISOString() }),
-    step(6, 'agent_milestone', { milestone: 'repo_setup_complete', details: `branch=${task.branch_name} build_before=True` }),
+    step(6, 'agent_milestone', { milestone: 'repo_setup_complete', details: `branch=${task.branch_name}` }),
     step(7, 'agent_milestone', { milestone: 'step:implement:start' }),
     step(10, 'agent_tool_call', { tool_name: 'Bash', tool_input_preview: "{'command': 'ls -a && cat package.json', 'description': 'Look at how the project is laid out'}" }),
     step(14, 'agent_tool_call', { tool_name: 'Read', tool_input_preview: `{'file_path': '${file}'}` }),
     step(18, 'agent_turn', { turn: 3, text_preview: 'Found it: the bounds check lets x reach the map width, one past the last column. Fixing the comparison.' }),
     step(22, 'agent_tool_call', { tool_name: 'Edit', tool_input_preview: `{'file_path': '${file}', 'old_string': 'x <= width'}` }),
     step(26, 'agent_tool_call', { tool_name: 'Bash', tool_input_preview: "{'command': 'npm test', 'description': 'Run the tests'}" }),
-    step(30, 'agent_milestone', { milestone: 'step:build:start' }),
-    step(36, 'agent_milestone', { milestone: 'step:build:succeeded' }, { build_passed: true, lint_passed: true }),
+    step(36, 'agent_milestone', { milestone: 'agent_execution_complete' }, { lint_passed: true }),
     step(38, 'agent_milestone', { milestone: 'step:open_pr:start' }, { status: 'FINALIZING' }),
     step(42, 'agent_milestone', { milestone: 'pr_created' }, {
       pr_number: prNumber,

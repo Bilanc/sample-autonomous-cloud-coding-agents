@@ -49,13 +49,13 @@ def _valid_new_task() -> dict:
             {"kind": "clone_repo", "name": "setup"},
             {"kind": "hydrate_context", "name": "context"},
             {"kind": "run_agent", "name": "implement"},
-            {"kind": "verify_build", "name": "build", "gate": "regression_only"},
+            {"kind": "verify_lint", "name": "lint", "gate": "regression_only"},
             {"kind": "ensure_pr", "name": "open_pr", "strategy": "create"},
         ],
         "terminal_outcomes": {"primary": "pr_url"},
         "convergence": {
             "mode": "test_gated",
-            "required_sensors": ["verify_build"],
+            "required_sensors": ["verify_lint"],
             "terminal_outcomes": ["pr_opened"],
             "early_exit": {"allow_on_policy_deny": True},
         },
@@ -71,16 +71,30 @@ class TestParseWorkflow:
         assert isinstance(wf, Workflow)
         assert wf.id == "coding/new-task-v1"
         assert wf.agent_config.tier == "standard"
-        assert wf.steps[3].kind == "verify_build"
+        assert wf.steps[3].kind == "verify_lint"
         assert wf.steps[3].gate == "regression_only"
         assert wf.steps[4].strategy == "create"
         assert wf.terminal_outcomes.primary == "pr_url"
         assert wf.convergence is not None
         assert wf.convergence.mode == "test_gated"
-        assert wf.convergence.required_sensors == ["verify_build"]
+        assert wf.convergence.required_sensors == ["verify_lint"]
         assert wf.convergence.terminal_outcomes == ["pr_opened"]
         assert wf.convergence.early_exit is not None
         assert wf.convergence.early_exit.allow_on_policy_deny is True
+
+    def test_custom_workflow_cannot_request_a_platform_build(self):
+        # Given a custom workflow that declares a build step and depends on its result
+        body = _valid_new_task()
+        body["steps"][3]["kind"] = "verify_build"
+        body["convergence"]["required_sensors"] = ["verify_build"]
+
+        # When the loader checks the workflow before execution
+        with pytest.raises(WorkflowValidationError) as exc:
+            parse_workflow(body)
+
+        # Then it rejects both the build step and the build sensor
+        assert "steps/3/kind:" in str(exc.value)
+        assert "convergence/required_sensors/0:" in str(exc.value)
 
     def test_unknown_top_level_field_rejected(self):
         body = _valid_new_task()
@@ -104,7 +118,7 @@ class TestParseWorkflow:
 
     def test_model_keeps_post_hooks_empty(self):
         with pytest.raises(ValidationError) as exc:
-            Workflow.model_validate({**_valid_new_task(), "post_hooks": ["verify_build"]})
+            Workflow.model_validate({**_valid_new_task(), "post_hooks": ["verify_lint"]})
         assert [e["type"] for e in exc.value.errors()] == ["too_long"]
 
     def test_model_rejection_is_a_workflow_validation_error(self):
@@ -239,13 +253,16 @@ class TestParseWorkflow:
             parse_workflow(body)
         assert f"{error_path}:" in str(exc.value)
 
-    @pytest.mark.parametrize("sensor", ["verify_build", "verify_lint"])
-    def test_required_sensor_must_have_matching_step(self, sensor):
+    def test_required_sensor_must_have_matching_step(self):
+        # Given a workflow that requires lint but has no lint step
         body = _valid_new_task()
-        body["convergence"]["required_sensors"] = [sensor]
-        body["steps"] = [step for step in body["steps"] if step["kind"] != sensor]
+        body["steps"] = [step for step in body["steps"] if step["kind"] != "verify_lint"]
+
+        # When the loader checks the workflow
         with pytest.raises(WorkflowValidationError) as exc:
             parse_workflow(body)
+
+        # Then it reports the missing step
         assert "steps:" in str(exc.value)
 
 

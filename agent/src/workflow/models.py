@@ -29,7 +29,6 @@ StepKind = Literal[
     "clone_repo",
     "hydrate_context",
     "run_agent",
-    "verify_build",
     "verify_lint",
     "ensure_pr",
     "post_review",
@@ -45,7 +44,7 @@ VerifyGate = Literal["strict", "regression_only", "informational"]
 DeliverTarget = str
 TerminalOutcome = Literal["pr_url", "review_posted", "artifact", "comment"]
 ConvergenceMode = Literal["test_gated", "artifact_delivered", "human_approved", "review_submitted"]
-ConvergenceSensor = Literal["verify_build", "verify_lint"]
+ConvergenceSensor = Literal["verify_lint"]
 # These are observable signals, unlike artifact-oriented TerminalOutcome values.
 # Mode/outcome coupling is enforced by the loader's JSON Schema pass.
 ConvergenceTerminalOutcome = Literal[
@@ -259,7 +258,7 @@ class Workflow(BaseModel):
     def delivers_repo_artifact(self) -> bool:
         """A repository-bound workflow whose terminal outcome is a document, not a PR.
 
-        It clones the repository for context, skips the build and PR post-hooks and
+        It clones the repository for context, skips the PR post-hooks and
         delivers the agent's result as an artifact, so it never pushes. Both
         conditions matter: ``default/agent-v1`` declares ``primary: artifact`` but
         ``requires_repo: false``, and run with a repository it still opens a PR.

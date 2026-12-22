@@ -423,7 +423,7 @@ class TestRepoSetup:
         assert setup.repo_dir == "/workspace/abc"
         assert setup.branch == "bgagent/abc/fix"
         assert setup.notes == []
-        assert setup.build_before is None
+        assert setup.lint_before is True
         assert setup.default_branch == "main"
 
     def test_frozen(self):
@@ -436,11 +436,11 @@ class TestRepoSetup:
             repo_dir="/workspace/abc",
             branch="b",
             notes=["OK"],
-            build_before=False,
+            lint_before=False,
         )
         d = setup.model_dump()
         assert d["repo_dir"] == "/workspace/abc"
-        assert d["build_before"] is False
+        assert d["lint_before"] is False
         assert d["notes"] == ["OK"]
 
 
@@ -492,11 +492,11 @@ class TestTaskResult:
     def test_model_dump(self):
         r = TaskResult(
             status="success",
-            build_passed=True,
+            lint_passed=True,
             cost_usd=0.05,
             task_id="t1",
         )
         d = r.model_dump()
         assert d["status"] == "success"
-        assert d["build_passed"] is True
+        assert d["lint_passed"] is True
         assert d["cost_usd"] == 0.05

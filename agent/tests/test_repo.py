@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import post_hooks
 import repo
 import shell
 from tests.conftest import FakeRunCmd, make_task_config
@@ -494,28 +495,26 @@ class TestStackedChildWithRealGit:
 
 
 class TestBaselineSelection:
-    def test_read_only_skips_build_and_lint_baseline(self, monkeypatch):
+    def test_read_only_skips_lint_baseline(self, monkeypatch):
+        # Given a read-only workflow
         fake = _fake_run_cmd()
         _patch_common(monkeypatch, fake)
         monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
 
+        # When setup prepares the workspace
         setup = repo.setup_repo(_config(read_only=True))
 
+        # Then the repo and tools are ready without running lint
         labels = fake.labels()
-        # The heavy build + lint baselines must NOT run.
-        assert "verify-build-pre" not in labels
         assert "verify-lint-pre" not in labels
-        # But the clone/branch/mise-install setup still happens.
         assert "clone" in labels
         assert "mise-install" in labels
-        assert setup.build_before is None
         assert setup.lint_before is True
-        assert setup.build_gate_inert is False
         assert setup.lint_gate_inert is False
         assert any("Read-only workflow" in n for n in setup.notes)
 
-    def test_build_command_alone_does_not_start_a_baseline(self, monkeypatch):
-        # Given a writable repository with a build command and no verification step
+    def test_setup_leaves_the_build_command_to_the_agent(self, monkeypatch):
+        # Given a writable repository with a configured build command
         fake = _fake_run_cmd()
         _patch_common(monkeypatch, fake)
         monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
@@ -523,159 +522,34 @@ class TestBaselineSelection:
         # When setup prepares the workspace
         setup = repo.setup_repo(_config(build_command="npm run build"))
 
-        # Then lint still runs and no build result is recorded
-        assert "verify-build-pre" not in fake.labels()
+        # Then setup runs lint without invoking the build command
+        assert all(call["cmd"] != ["npm", "run", "build"] for call in fake.calls)
         assert "verify-lint-pre" in fake.labels()
-        assert setup.build_before is None
         assert setup.lint_before is True
 
+    def test_lint_timeout_does_not_stop_the_task(self, monkeypatch):
+        # Given a slow lint command
+        fake = _fake_run_cmd()
 
-class TestBaselineBuildTimeout:
-    """The pre-agent baseline build/lint must run with the SAME generous
-    wall-clock ceiling as the post-agent gate (BUILD_VERIFY_TIMEOUT_S, 30min)
-    — NOT run_cmd's 600s default — and a TIMEOUT must be GUARDED so a
-    slow-but-valid CI-parity build no longer raises out of setup_repo and crashes
-    the whole task before the agent ever runs (the observed symptom: no PR, issue
-    stuck in Backlog, indistinguishable from a real failure)."""
+        def run_cmd(cmd, label, **kwargs):
+            if label == "verify-lint-pre":
+                assert kwargs["timeout"] == post_hooks.LINT_VERIFY_TIMEOUT_S
+                raise subprocess.TimeoutExpired(cmd=cmd, timeout=kwargs["timeout"])
+            return fake(cmd, label, **kwargs)
 
-    class _RecordingFake:
-        """run_cmd fake that records the ``timeout`` kwarg and can raise
-        TimeoutExpired for a label substring."""
-
-        def __init__(
-            self,
-            timeout_on: str | None = None,
-            rc_on: tuple[str, int, str] | None = None,
-        ):
-            self.calls: list[dict] = []
-            self._timeout_on = timeout_on
-            # (label_substring, returncode, stderr) to force a non-zero exit on a
-            # specific labelled command (e.g. an OOM-killed baseline build).
-            self._rc_on = rc_on
-
-        def __call__(self, cmd, label, cwd=None, timeout=600, check=True, **kwargs):
-            self.calls.append({"label": label, "timeout": timeout})
-            if self._timeout_on and self._timeout_on in label:
-                raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
-            if self._rc_on and self._rc_on[0] in label:
-                return SimpleNamespace(returncode=self._rc_on[1], stdout="", stderr=self._rc_on[2])
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-        def timeout_for(self, label: str) -> int | None:
-            for c in self.calls:
-                if label in c["label"]:
-                    return c["timeout"]
-            return None
-
-    def test_baseline_build_uses_the_generous_verify_ceiling_not_600s(self, monkeypatch):
-        from post_hooks import BUILD_VERIFY_TIMEOUT_S
-
-        fake = self._RecordingFake()
-        monkeypatch.setattr(repo, "run_cmd", _answer_push_url(fake))
-        monkeypatch.setattr(repo, "run_cmd_with_backoff", fake)
-        monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
-        # The clone is faked here, so the real workspace never gets a
-        # `.git`. Stub the pre-clean + git-root backstop (tested directly in
-        # TestCloneWorkspaceGuards) so the hermetic clone tests don't trip the
-        # assertion on a non-existent/empty workspace path.
-        monkeypatch.setattr(repo, "_prepare_clone_dir", lambda repo_dir, notes: None)
-        monkeypatch.setattr(repo, "_assert_clone_root", lambda repo_dir: None)
+        _patch_common(monkeypatch, fake)
+        monkeypatch.setattr(repo, "run_cmd", _answer_push_url(run_cmd))
         monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
 
-        repo.setup_repo(_config(has_build_step=True))
+        # When the lint baseline times out
+        setup = repo.setup_repo(_config())
 
-        assert fake.timeout_for("verify-build-pre") == BUILD_VERIFY_TIMEOUT_S
-        assert fake.timeout_for("verify-lint-pre") == BUILD_VERIFY_TIMEOUT_S
-        assert BUILD_VERIFY_TIMEOUT_S > 600  # the whole point: not the old default
-
-    def test_baseline_build_timeout_is_guarded_not_a_task_crash(self, monkeypatch):
-        # The heavy build times out. setup_repo must NOT propagate TimeoutExpired
-        # (which crashed the task pre-agent); it degrades to "no baseline" and the
-        # run proceeds with build_before=True (a timeout is not a regression).
-        fake = self._RecordingFake(timeout_on="verify-build-pre")
-        monkeypatch.setattr(repo, "run_cmd", _answer_push_url(fake))
-        monkeypatch.setattr(repo, "run_cmd_with_backoff", fake)
-        monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
-        # The clone is faked here, so the real workspace never gets a
-        # `.git`. Stub the pre-clean + git-root backstop (tested directly in
-        # TestCloneWorkspaceGuards) so the hermetic clone tests don't trip the
-        # assertion on a non-existent/empty workspace path.
-        monkeypatch.setattr(repo, "_prepare_clone_dir", lambda repo_dir, notes: None)
-        monkeypatch.setattr(repo, "_assert_clone_root", lambda repo_dir: None)
-        monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
-
-        setup = repo.setup_repo(_config(has_build_step=True))  # must not raise
-
-        assert setup.build_before is True  # timeout → not treated as a regression
-        assert setup.build_gate_inert is False
-        assert any("did not finish within" in n for n in setup.notes)
-
-    def test_baseline_lint_timeout_is_guarded(self, monkeypatch):
-        fake = self._RecordingFake(timeout_on="verify-lint-pre")
-        monkeypatch.setattr(repo, "run_cmd", _answer_push_url(fake))
-        monkeypatch.setattr(repo, "run_cmd_with_backoff", fake)
-        monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
-        # The clone is faked here, so the real workspace never gets a
-        # `.git`. Stub the pre-clean + git-root backstop (tested directly in
-        # TestCloneWorkspaceGuards) so the hermetic clone tests don't trip the
-        # assertion on a non-existent/empty workspace path.
-        monkeypatch.setattr(repo, "_prepare_clone_dir", lambda repo_dir, notes: None)
-        monkeypatch.setattr(repo, "_assert_clone_root", lambda repo_dir: None)
-        monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
-
-        setup = repo.setup_repo(_config(read_only=False))  # must not raise
-
+        # Then setup reports the timeout and continues
         assert setup.lint_before is True
         assert setup.lint_gate_inert is False
-        assert any("Initial lint" in n and "did not finish within" in n for n in setup.notes)
-
-    def test_baseline_build_OOM_kill_is_not_a_regression(self, monkeypatch):
-        # Root cause of an observed false ✅: the baseline build was OOM-KILLED (exit
-        # 137) because several heavy CI-parity builds shared one ECS box. Exit 137
-        # is an ENVIRONMENT fault, NOT broken code — so build_before must be True
-        # (no usable baseline, no known regression), NOT False ("already broken").
-        # A False here poisons the whole verdict: the regression gate reads
-        # "red-before → red-after isn't the agent's fault → ✅" while the absolute
-        # orchestration gate fails the node — a task GitHub built green.
-        fake = self._RecordingFake(rc_on=("verify-build-pre", 137, "Killed"))
-        monkeypatch.setattr(repo, "run_cmd", _answer_push_url(fake))
-        monkeypatch.setattr(repo, "run_cmd_with_backoff", fake)
-        monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
-        # The clone is faked here, so the real workspace never gets a
-        # `.git`. Stub the pre-clean + git-root backstop (tested directly in
-        # TestCloneWorkspaceGuards) so the hermetic clone tests don't trip the
-        # assertion on a non-existent/empty workspace path.
-        monkeypatch.setattr(repo, "_prepare_clone_dir", lambda repo_dir, notes: None)
-        monkeypatch.setattr(repo, "_assert_clone_root", lambda repo_dir: None)
-        monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
-
-        setup = repo.setup_repo(_config(has_build_step=True))
-
-        assert setup.build_before is True  # OOM → no baseline, NOT "already broken"
-        assert setup.build_gate_inert is False  # an OOM kill is not an inert gate
-        assert any("environment fault" in n for n in setup.notes)
-        # And it must NOT be recorded as a pre-existing build failure.
-        assert not any("FAILED before agent changes" in n for n in setup.notes)
-
-    def test_baseline_build_genuine_failure_still_marks_regression_baseline(self, monkeypatch):
-        # Guard the other side: a REAL red build (exit 1, not an infra signal) must
-        # still record build_before=False so genuine regressions are gated.
-        fake = self._RecordingFake(rc_on=("verify-build-pre", 1, "TS2345: type error"))
-        monkeypatch.setattr(repo, "run_cmd", _answer_push_url(fake))
-        monkeypatch.setattr(repo, "run_cmd_with_backoff", fake)
-        monkeypatch.setattr(repo, "_install_commit_hook", lambda repo_dir: None)
-        # The clone is faked here, so the real workspace never gets a
-        # `.git`. Stub the pre-clean + git-root backstop (tested directly in
-        # TestCloneWorkspaceGuards) so the hermetic clone tests don't trip the
-        # assertion on a non-existent/empty workspace path.
-        monkeypatch.setattr(repo, "_prepare_clone_dir", lambda repo_dir, notes: None)
-        monkeypatch.setattr(repo, "_assert_clone_root", lambda repo_dir: None)
-        monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
-
-        setup = repo.setup_repo(_config(has_build_step=True))
-
-        assert setup.build_before is False  # a real red build IS the baseline
-        assert any("FAILED before agent changes" in n for n in setup.notes)
+        assert any(
+            "Initial lint (mise run lint) did not finish within" in note for note in setup.notes
+        )
 
 
 class TestBaselineCommandThatCannotStart:
@@ -685,10 +559,11 @@ class TestBaselineCommandThatCannotStart:
     neither may end the task before the agent starts."""
 
     def test_missing_program_is_a_failed_baseline_not_a_task_crash(self, monkeypatch):
+        # Given a lint command that is not installed
         fake = _fake_run_cmd()
 
         def run_cmd(cmd, label, **kwargs):
-            if label in ("verify-build-pre", "verify-lint-pre"):
+            if label == "verify-lint-pre":
                 raise FileNotFoundError(2, "No such file or directory", cmd[0])
             return fake(cmd, label, **kwargs)
 
@@ -696,84 +571,64 @@ class TestBaselineCommandThatCannotStart:
         monkeypatch.setattr(repo, "run_cmd", _answer_push_url(run_cmd))
         monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
 
-        setup = repo.setup_repo(
-            _config(has_build_step=True, build_command="gradle build", lint_command="gradle check")
-        )  # must not raise
+        # When setup tries to run it
+        setup = repo.setup_repo(_config(lint_command="gradle check"))
 
-        assert setup.build_before is False
+        # Then setup records a failed lint baseline and continues
         assert setup.lint_before is False
-        assert "Initial build (gradle build) FAILED before agent changes" in setup.notes
         assert "Initial lint (gradle check) FAILED before agent changes" in setup.notes
         # A configured command that cannot run is the operator's to correct; only
         # the unconfigured default switches the "gating is off" warning on.
-        assert setup.build_gate_inert is False
         assert setup.lint_gate_inert is False
 
     def test_unclosed_quote_is_a_failed_baseline_not_a_task_crash(self, monkeypatch):
-        # The shell reports the quote that is never closed as a syntax error: exit 2.
-        fake = _fake_run_cmd(returncodes={"verify-build-pre": 2, "verify-lint-pre": 2})
+        # Given a lint command that the shell rejects with a syntax error
+        fake = _fake_run_cmd(returncodes={"verify-lint-pre": 2})
         _patch_common(monkeypatch, fake)
         monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
 
-        setup = repo.setup_repo(
-            _config(
-                has_build_step=True, build_command="npm run 'build", lint_command='npx eslint "src'
-            )
-        )  # must not raise
+        # When setup tries to run it
+        setup = repo.setup_repo(_config(lint_command='npx eslint "src'))
 
-        assert fake.cmd_for("verify-build-pre") == ["bash", "-lc", "npm run 'build"]
+        # Then the shell reports the syntax error and setup records a failed baseline
         assert fake.cmd_for("verify-lint-pre") == ["bash", "-lc", 'npx eslint "src']
-        assert setup.build_before is False
         assert setup.lint_before is False
 
 
-# What mise 2026.11.6 prints, with exit 1, for the two default commands, less the version
-# lines that close every error. `lint` resembles commands of mise, `build` does not.
-_NO_MISE_TASK_AT_ALL = {
-    "verify-build-pre": (
-        "mise ERROR no tasks defined in /workspace/task-abc. Are you in a project directory?"
-    ),
-    "verify-lint-pre": (
-        "mise ERROR unknown command: lint\n\nDid you mean:\n  mise link\n  mise list\n  mise ln"
-    ),
-}
-_OTHER_MISE_TASKS_ONLY = {
-    "verify-build-pre": (
-        "mise ERROR no task build found\n\nAvailable tasks:\n  Name  Description\n  test  "
-    ),
-    "verify-lint-pre": (
-        "mise ERROR no task lint found\n\nDid you mean the command:\n  mise link\n  mise list\n"
-        "  mise ln\n\nAvailable tasks:\n  Name  Description\n  test  "
-    ),
-}
-
-
 class TestBaselineDefaultTaskMissing:
-    """A repository that configures no build or lint command gets the mise
-    defaults. Where mise has no such task the baseline verified nothing, and
-    setup says so, in whichever words mise reports the missing task (#749)."""
-
+    # What mise 2026.11.6 prints when no lint task exists (#749).
     @pytest.mark.parametrize(
         "said",
-        [_NO_MISE_TASK_AT_ALL, _OTHER_MISE_TASKS_ONLY],
+        [
+            (
+                "mise ERROR unknown command: lint\n\nDid you mean:\n"
+                "  mise link\n  mise list\n  mise ln"
+            ),
+            (
+                "mise ERROR no task lint found\n\nDid you mean the command:\n"
+                "  mise link\n  mise list\n  mise ln\n\n"
+                "Available tasks:\n  Name  Description\n  test  "
+            ),
+        ],
         ids=["no-mise-task-at-all", "other-mise-tasks-only"],
     )
-    def test_missing_default_tasks_are_gates_that_did_not_run(self, monkeypatch, said):
+    def test_missing_default_lint_task_is_inert(self, monkeypatch, said):
+        # Given a repository without a mise lint task
         fake = _fake_run_cmd()
 
         def run_cmd(cmd, label, **kwargs):
-            if label in said:
-                return SimpleNamespace(returncode=1, stdout="", stderr=said[label])
+            if label == "verify-lint-pre":
+                return SimpleNamespace(returncode=1, stdout="", stderr=said)
             return fake(cmd, label, **kwargs)
 
         _patch_common(monkeypatch, fake)
         monkeypatch.setattr(repo, "run_cmd", _answer_push_url(run_cmd))
         monkeypatch.setattr(repo, "detect_default_branch", lambda url, d: "main")
 
-        setup = repo.setup_repo(_config(has_build_step=True))
+        # When setup tries the default lint command
+        setup = repo.setup_repo(_config())
 
-        assert setup.build_gate_inert is True
-        assert any("Build-regression gating is INERT" in n for n in setup.notes)
+        # Then the baseline reports that lint could not run
         assert setup.lint_gate_inert is True
         assert setup.lint_before is True  # no baseline, so nothing to regress from
         assert any("lint verification is INERT" in n for n in setup.notes)

@@ -59,8 +59,8 @@ Each task follows a **workflow** — a declarative definition (see [`agent/workf
 1. **Admission** — the orchestrator validates the request, checks concurrency limits, and queues the task if needed.
 2. **Context hydration** — the platform gathers context: task description, GitHub issue or PR review context, and memory from past tasks on the same repo. The agent also loads the repository's `CLAUDE.md` instructions.
 3. **Pre-flight** — fail-closed readiness checks verify GitHub API reachability and repository access before consuming compute. Doomed tasks fail fast with a clear reason (`GITHUB_UNREACHABLE`, `REPO_NOT_FOUND_OR_NO_ACCESS`) instead of burning runtime.
-4. **Agent execution** — the agent runs in an isolated MicroVM with persistent session storage for select caches: clones the repo, creates a branch, edits code, commits, runs tests and lint. The orchestrator polls for completion without blocking compute.
-5. **Finalization** — build and lint results are verified and reported in the PR body (a failing build marks the task `FAILED`), the task outcome and learnings are written to memory, and the orchestrator infers the result (PR or commits found) and updates task status.
+4. **Agent execution** — the agent runs in an isolated MicroVM with persistent session storage for select caches: clones the repo, creates a branch, edits code, chooses which builds and tests to run, and commits. The orchestrator polls for completion without blocking compute.
+5. **Finalization** — ABCA checks lint and reports the result in any PR it creates. The task outcome and learnings are written to memory, and the orchestrator infers the result (PR or commits found) and updates task status.
 
 Beyond single tasks:
 

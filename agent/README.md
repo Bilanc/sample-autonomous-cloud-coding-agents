@@ -235,7 +235,7 @@ Immediate response (acceptance):
 }
 ```
 
-Final metrics (PR URL, cost, turns, build status, etc.) appear in **container logs**, in **DynamoDB** when configured, and in the **REST API** for deployed tasks (`GET /v1/tasks/{task_id}` via the `bgagent` CLI or HTTP client).
+Final metrics (PR URL, cost, turns, lint status, etc.) appear in **container logs**, in **DynamoDB** when configured, and in the **REST API** for deployed tasks (`GET /v1/tasks/{task_id}` via the `bgagent` CLI or HTTP client).
 
 ### AWS Lambda MicroVMs lifecycle hooks (ADR-021 P1 + P2)
 
@@ -399,8 +399,8 @@ Both modes use the same pipeline. The coding workflows are `new_task`, `pr_itera
    - **`pr_iteration`** answers questions without a commit or updates the existing branch and replies to review threads.
    - **`pr_review`** posts findings in one `COMMENT` review and adds a summary without changing the code.
    - **`restack`** incorporates updated predecessor changes into the existing PR branch.
-6. **Deterministic post-hooks** — checks lint and ensures a PR exists. The shipped workflows leave builds to the agent. Only workflows declaring `verify_build` run a platform build. For `pr_review`, the commit and push steps are skipped.
-7. **Status resolution** — `_resolve_overall_task_status()` maps the agent outcome (success/end_turn/error/unknown) and any declared verification gates into a final task status. `agent_status=unknown` (SDK stream ended without a ResultMessage) always fails — success is never inferred from PR or build alone. If a post-hook raises after the agent ran, `_chain_prior_agent_error()` preserves the agent-layer error so it is not masked by the later exception.
+6. **Deterministic post-hooks** — checks lint and ensures a PR exists. For `pr_review`, the commit and push steps are skipped.
+7. **Status resolution** — `_resolve_overall_task_status()` maps the agent outcome (success/end_turn/error/unknown) and any declared lint gate into a final task status. `agent_status=unknown` (SDK stream ended without a ResultMessage) always fails — success is never inferred from a PR alone. If a post-hook raises after the agent ran, `_chain_prior_agent_error()` preserves the agent-layer error so it is not masked by the later exception.
 8. **Metrics** — returns duration, disk usage, turn count, cost, and PR URL
 
 ### Commit trailers
@@ -418,7 +418,7 @@ METRICS REPORT
   status                        : success
   agent_status                  : end_turn
   pr_url                        : https://github.com/owner/repo/pull/3
-  build_passed                  : True
+  lint_passed                   : True
   cost_usd                      : 0.3598
   turns                         : 34
   duration_s                    : 312.4
@@ -470,8 +470,8 @@ agent/
 │   ├── prompt_builder.py System prompt assembly + memory context, repo config scanning
 │   ├── hooks.py         PreToolUse hook callback for Cedar policy enforcement (Claude Agent SDK hooks)
 │   ├── policy.py        Cedar policy engine — in-process cedarpy evaluation, fail-closed, deny-list model
-│   ├── post_hooks.py    Deterministic post-hooks: ensure_committed, ensure_pushed, ensure_pr, verify_build, verify_lint
-│   ├── repo.py          Repository setup: clone, branch, git auth, mise trust/install, baselines
+│   ├── post_hooks.py    Deterministic post-hooks: ensure_committed, ensure_pushed, ensure_pr, verify_lint
+│   ├── repo.py          Repository setup: clone, branch, git auth, mise trust/install, lint baseline
 │   ├── shell.py         Shell utilities: log(), run_cmd(), redact_secrets(), slugify(), truncate()
 │   ├── telemetry.py     Metrics, disk usage, trajectory writer (_TrajectoryWriter with write_policy_decision)
 │   ├── server.py        FastAPI — async /invocations (background thread), /ping health check, MicroVM /ready + /run lifecycle hooks, heartbeat daemon; OTEL session correlation

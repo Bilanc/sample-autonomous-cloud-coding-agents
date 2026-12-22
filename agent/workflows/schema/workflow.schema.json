@@ -187,7 +187,7 @@
           "kind": {
             "type": "string",
             "description": "Dispatches to a registered step handler.",
-            "enum": ["clone_repo", "hydrate_context", "run_agent", "verify_build", "verify_lint", "ensure_pr", "post_review", "deliver_artifact"]
+            "enum": ["clone_repo", "hydrate_context", "run_agent", "verify_lint", "ensure_pr", "post_review", "deliver_artifact"]
           },
           "name": {
             "type": "string",
@@ -206,7 +206,7 @@
           },
           "gate": {
             "type": "string",
-            "description": "For verify_build/verify_lint: how the result gates success.",
+            "description": "For verify_lint: how the result gates success.",
             "enum": ["strict", "regression_only", "informational"]
           },
           "target": {
@@ -219,7 +219,7 @@
     },
     "post_hooks": {
       "type": "array",
-      "description": "RESERVED. Post-agent gates are expressed as steps (verify_build, ensure_pr, deliver_artifact, ...); this field is retained only because issue #248 names it, and is not interpreted by the runner. Do not use — author gates as steps to avoid dual-expression ambiguity.",
+      "description": "RESERVED. Post-agent gates are expressed as steps (verify_lint, ensure_pr, deliver_artifact, ...); this field is retained only because issue #248 names it, and is not interpreted by the runner. Do not use — author gates as steps to avoid dual-expression ambiguity.",
       "items": { "type": "string" },
       "uniqueItems": true,
       "maxItems": 0
@@ -252,7 +252,7 @@
         "required_sensors": {
           "type": "array",
           "description": "Verification step results that must be available before convergence can be evaluated.",
-          "items": { "enum": ["verify_build", "verify_lint"] },
+          "items": { "enum": ["verify_lint"] },
           "uniqueItems": true,
           "minItems": 1
         },
@@ -380,7 +380,7 @@
           "steps": {
             "items": {
               "properties": {
-                "kind": { "not": { "enum": ["clone_repo", "ensure_pr", "post_review", "verify_build", "verify_lint"] } }
+                "kind": { "not": { "enum": ["clone_repo", "ensure_pr", "post_review", "verify_lint"] } }
               }
             }
           },
@@ -394,30 +394,6 @@
               "discover": { "const": false }
             },
             "not": { "required": ["provider"] }
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "required": ["convergence"],
-        "properties": {
-          "convergence": {
-            "required": ["required_sensors"],
-            "properties": {
-              "required_sensors": { "contains": { "const": "verify_build" } }
-            }
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "steps": {
-            "contains": {
-              "type": "object",
-              "required": ["kind"],
-              "properties": { "kind": { "const": "verify_build" } }
-            }
           }
         }
       }

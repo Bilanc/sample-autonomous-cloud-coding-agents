@@ -58,8 +58,8 @@
         "name": "implement"
       },
       {
-        "kind": "verify_build",
-        "name": "build",
+        "kind": "verify_lint",
+        "name": "lint",
         "gate": "regression_only"
       },
       {
@@ -74,7 +74,7 @@
     "convergence": {
       "mode": "test_gated",
       "required_sensors": [
-        "verify_build"
+        "verify_lint"
       ],
       "terminal_outcomes": [
         "pr_opened"

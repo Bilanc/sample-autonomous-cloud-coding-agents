@@ -405,10 +405,7 @@ export class EcsAgentCluster extends Construct {
       this.node.tryGetContext('sdkUaAppId') as string | undefined,
     );
 
-    // The container spec shared by both task defs — image, logging, env are
-    // IDENTICAL; only the enclosing task def's cpu/mem differ. BUILD_VERIFY_TIMEOUT_S
-    // is a build-tier concern (a read-only planner never runs the post-agent build
-    // verify), so it's set per-def below, not here.
+    // Both task definitions share their image, logging and base environment.
     // Resolved once, above baseEnvironment: the env vars below and the IAM grants
     // further down must name the SAME geography, so they read one value.
     const bedrockGeoRegion = resolveBedrockGeoRegion(this.node);
@@ -507,8 +504,8 @@ export class EcsAgentCluster extends Construct {
     const planningMemory = sizing.planningTaskMemoryMiB ?? DEFAULT_PLANNING_TASK_MEMORY_MIB;
 
     this.taskDefinition = makeTaskDef('TaskDef', buildCpu, buildMemory, {
-      // Heavy CI-parity builds legitimately run longer than the 1800s default.
-      BUILD_VERIFY_TIMEOUT_S: '3600',
+      // Preserve the longer lint timeout for large repositories on ECS.
+      LINT_VERIFY_TIMEOUT_S: '3600',
       // Pin the jest test fleet to an ABSOLUTE worker count on ECS. jest's
       // `maxWorkers: 25%` is CORE-relative → 4 workers on this 16-vCPU box.
       // Measured, the test suite at 4 workers peaks at only ~2.2 GB (whole process
@@ -531,22 +528,13 @@ export class EcsAgentCluster extends Construct {
       // top of the resident coding agent — not any single package. At 120 GB
       // (Fargate's max at 16 vCPU) there is no more RAM to add, so the remedy is to
       // cut peak parallelism. MISE_JOBS=1 runs the packages SEQUENTIALLY → peak ≈
-      // max(single package) instead of sum(all packages), while still building
-      // every package and keeping BOTH gates (baseline + post-agent).
-      // Within-package parallelism (JEST_MAX_WORKERS=4, pytest) is untouched, so a
-      // single package still uses the box's cores. Cost is wall-clock (~serial
-      // sum, still minutes) — trivial against BUILD_VERIFY_TIMEOUT_S=3600. Without
-      // this, the post-agent build OOM'd (exit 137) stacking on the still-resident
-      // agent; a gate that OOMs verified NOTHING — serializing lets it actually
-      // COMPLETE and gate. Only affects `mise run <task>` (the build legs); the
-      // agent's direct `uv run pytest` calls are unaffected.
+      // max(single package) instead of sum(all packages) when the agent builds.
+      // The worker count within each package stays the same.
       MISE_JOBS: '1',
       // Skip the target repo's pre-push TEST hook inside the agent container.
       // `mise run install` installs prek git hooks, incl. a pre-push hook that
-      // re-runs the FULL cdk+cli+agent test suite on every `git push`. In this
-      // container that suite already ran TWICE (baseline + post-agent build gate)
-      // and GitHub CI runs it again — so the pre-push run is pure redundancy, AND
-      // it runs UNcapped (no JEST_MAX_WORKERS), stacking on the resident agent →
+      // re-runs the FULL cdk+cli+agent test suite on every `git push`. Running
+      // it uncapped alongside the resident agent has caused the container to
       // OOM. The agent's only escape was `git push --no-verify`, which silently
       // bypassed ALL hooks (incl. the security scan) and trained a
       // skip-verification habit. SKIP is the pre-commit/prek standard env var
@@ -565,8 +553,7 @@ export class EcsAgentCluster extends Construct {
     // artifact but NEVER build. 8 GB / 2 vCPU: a clone + a bounded set of file
     // reads into the model context, no parallel build storm. Same image/roles/env
     // as the build def (so channel OAuth, artifact delivery, payload fetch all
-    // work identically); NO BUILD_VERIFY_TIMEOUT_S (a read-only planner runs no
-    // build verify). If 8 GB proves tight on a very large clone, 16 GB / 4 vCPU is
+    // work identically). If 8 GB proves tight on a very large clone, 16 GB / 4 vCPU is
     // the next step — size up on Container Insights evidence.
     this.planningTaskDefinition = makeTaskDef('PlanningTaskDef', planningCpu, planningMemory, {});
 

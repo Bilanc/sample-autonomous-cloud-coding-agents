@@ -12,7 +12,7 @@ from config import (
     NEEDS_INPUT_MARKER,
     REPO_LESS_DEFAULT_WORKFLOW_ID,
 )
-from post_hooks import DEFAULT_BUILD_COMMAND, DEFAULT_LINT_COMMAND
+from post_hooks import DEFAULT_LINT_COMMAND
 from prompts import get_system_prompt
 from sanitization import sanitize_external_content
 from shell import log
@@ -35,8 +35,8 @@ def build_system_prompt(
     system_prompt = system_prompt.replace("{workspace}", AGENT_WORKSPACE)
     system_prompt = system_prompt.replace("{branch_name}", setup.branch)
     system_prompt = system_prompt.replace("{default_branch}", setup.default_branch)
-    # Show the agent the repository commands even when the workflow has no build step.
-    build_command = config.build_command.strip() or DEFAULT_BUILD_COMMAND
+    # Give the agent the repository commands so it can choose what to run.
+    build_command = config.build_command.strip() or "mise run build"
     lint_command = config.lint_command.strip() or DEFAULT_LINT_COMMAND
     system_prompt = system_prompt.replace("{build_command}", build_command)
     system_prompt = system_prompt.replace("{lint_command}", lint_command)

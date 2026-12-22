@@ -236,42 +236,41 @@ def test_running_step_is_named_in_the_environment(monkeypatch):
 
 class TestCheckpointResume:
     def test_completed_verify_step_skipped_on_resume(self, tmp_path: Path):
-        # Only steps whose ENTIRE product is in the checkpoint data (and re-applied
-        # via ctx.artifacts) are skippable — verify_build/verify_lint qualify.
+        # Given a completed workflow with its lint result in the checkpoint
         wf = _workflow(
             [
-                {"kind": "verify_build", "name": "build"},
+                {"kind": "verify_lint", "name": "lint"},
                 {"kind": "run_agent", "name": "implement"},
             ]
         )
         cp = WorkflowCheckpoint("task-1", state_dir=tmp_path)
         calls: list[str] = []
 
-        def build(step: Step, ctx: StepContext) -> StepOutcome:
-            calls.append("build")
+        def lint(step: Step, ctx: StepContext) -> StepOutcome:
+            calls.append("lint")
             return StepOutcome(
                 kind=step.kind,
                 name=_step_key(step),
                 status="succeeded",
-                data={"build_passed": True},
+                data={"lint_passed": True},
             )
 
         def agent(step: Step, ctx: StepContext) -> StepOutcome:
             calls.append("agent")
             return StepOutcome(kind=step.kind, name=_step_key(step), status="succeeded")
 
-        handlers: dict[str, StepHandler] = {"verify_build": build, "run_agent": agent}
+        handlers: dict[str, StepHandler] = {"verify_lint": lint, "run_agent": agent}
         run_workflow(wf, _ctx(wf), handlers=handlers, checkpoint=cp)
-        assert calls == ["build", "agent"]
+        assert calls == ["lint", "agent"]
 
-        # Resume: a fresh checkpoint object over the same dir sees the prior run.
+        # When the same task resumes from disk
         calls.clear()
         cp2 = WorkflowCheckpoint("task-1", state_dir=tmp_path)
         result = run_workflow(wf, _ctx(wf), handlers=handlers, checkpoint=cp2)
-        # verify_build is skipped; run_agent re-runs. The skipped step's product
-        # (build_passed) is still re-applied to artifacts via ctx.record(prior).
+
+        # Then only the agent runs again and the recorded lint result is restored
         assert calls == ["agent"]
-        assert result.artifacts["build_passed"] is True
+        assert result.artifacts["lint_passed"] is True
 
     def test_clone_repo_not_skipped_on_resume(self, tmp_path: Path):
         # clone_repo populates an in-memory product (ctx.setup) that can't be
@@ -350,34 +349,37 @@ class TestCheckpointResume:
         assert calls == ["clone"]
 
     def test_failed_step_not_skipped_on_resume(self, tmp_path: Path):
-        wf = _workflow([{"kind": "verify_build", "name": "build", "on_failure": "continue"}])
+        # Given a checkpoint recording a failed lint check
+        wf = _workflow([{"kind": "verify_lint", "name": "lint", "on_failure": "continue"}])
         cp = WorkflowCheckpoint("task-1", state_dir=tmp_path)
-        run_workflow(wf, _ctx(wf), handlers={"verify_build": _bad()}, checkpoint=cp)
+        run_workflow(wf, _ctx(wf), handlers={"verify_lint": _bad()}, checkpoint=cp)
         calls: list[str] = []
 
-        def build(step: Step, ctx: StepContext) -> StepOutcome:
-            calls.append("build")
+        def lint(step: Step, ctx: StepContext) -> StepOutcome:
+            calls.append("lint")
             return StepOutcome(kind=step.kind, name=_step_key(step), status="succeeded")
 
+        # When the task resumes
         run_workflow(
             wf,
             _ctx(wf),
-            handlers={"verify_build": build},
+            handlers={"verify_lint": lint},
             checkpoint=WorkflowCheckpoint("task-1", state_dir=tmp_path),
         )
-        assert calls == ["build"]  # prior outcome was failed → re-run
+
+        # Then the failed check runs again
+        assert calls == ["lint"]
 
     def test_skipped_step_emits_boundary_milestones(self, tmp_path: Path):
-        # A resumed run must still account for the skipped step in milestones, so
-        # a watcher sees it rather than a gap.
+        # Given a task with a successful lint checkpoint
         wf = _workflow(
             [
-                {"kind": "verify_build", "name": "build"},
+                {"kind": "verify_lint", "name": "lint"},
                 {"kind": "run_agent", "name": "implement"},
             ]
         )
         handlers = {
-            "verify_build": _ok({"build_passed": True}),
+            "verify_lint": _ok({"lint_passed": True}),
             "run_agent": _ok(),
         }
         run_workflow(
@@ -386,6 +388,8 @@ class TestCheckpointResume:
             handlers=handlers,
             checkpoint=WorkflowCheckpoint("task-1", state_dir=tmp_path),
         )
+
+        # When the task resumes with progress reporting
         progress = _RecordingProgress()
         run_workflow(
             wf,
@@ -393,8 +397,10 @@ class TestCheckpointResume:
             handlers=handlers,
             checkpoint=WorkflowCheckpoint("task-1", state_dir=tmp_path),
         )
-        assert "step:build:start" in progress.milestones
-        assert "step:build:skipped" in progress.milestones
+
+        # Then both milestones are visible for the skipped check
+        assert "step:lint:start" in progress.milestones
+        assert "step:lint:skipped" in progress.milestones
 
     def test_checkpoint_file_written_to_state_dir(self, tmp_path: Path):
         wf = _workflow([{"kind": "clone_repo", "name": "setup"}])
@@ -430,7 +436,7 @@ def test_phase_gated_handlers_fail_loud(unimpl):
 
 
 class TestGateStatus:
-    """The shared verify-gate semantics (verify_build / verify_lint)."""
+    """The lint gate shared by the workflow runner and the coding pipeline."""
 
     def test_passing_always_succeeds(self):
         from workflow.runner import gate_status
@@ -461,8 +467,7 @@ class TestGateStatus:
     def test_read_only_never_gates(self):
         from workflow.runner import gate_status
 
-        # read_only workflows treat verify results as informational (matches
-        # pipeline.py: pr_review build status is informational only).
+        # Read-only workflows treat lint results as informational.
         assert (
             gate_status(passed=False, gate="strict", read_only=True, was_passing_before=True)
             == "succeeded"
@@ -482,8 +487,7 @@ class TestGateStatus:
     def test_regression_only_ignores_preexisting_failure(self):
         from workflow.runner import gate_status
 
-        # already broken before the agent ran → not a regression → does NOT gate
-        # (mirrors pipeline.py build_ok = passed or not build_before).
+        # Existing lint errors are not a regression.
         assert (
             gate_status(
                 passed=False, gate="regression_only", read_only=False, was_passing_before=False
@@ -520,46 +524,34 @@ def _real_ctx(workflow: Workflow, **kw):
 
 
 class TestVerifyHandlers:
-    def test_verify_build_regression_only_passes_when_broken_before(self, monkeypatch):
+    @pytest.mark.parametrize("lint_before", [False, True])
+    def test_verify_lint_blocks_only_a_regression(self, monkeypatch, lint_before):
         from models import RepoSetup
-        from workflow.runner import _handle_verify_build
+        from workflow.runner import _handle_verify_lint
 
-        # build red after, but it was already red before → not a regression.
-        red = VerifyOutcome(passed=False)
-        monkeypatch.setattr("post_hooks.verify_build", lambda _d, _c="": red)
+        # Given a repository whose lint check fails after the agent runs
+        monkeypatch.setattr("post_hooks.verify_lint", lambda _d, _c: VerifyOutcome(passed=False))
         wf = _workflow(
             [
-                {"kind": "verify_build", "name": "build", "gate": "regression_only"},
                 {"kind": "run_agent"},
+                {"kind": "verify_lint", "name": "lint", "gate": "regression_only"},
                 {"kind": "ensure_pr", "strategy": "create"},
             ]
         )
-        ctx = _real_ctx(wf, setup=RepoSetup(repo_dir="/r", branch="b", build_before=False))
-        outcome = _handle_verify_build(wf.steps[0], ctx)
-        assert outcome.succeeded
-        assert outcome.data["build_passed"] is False
+        ctx = _real_ctx(wf, setup=RepoSetup(repo_dir="/r", branch="b", lint_before=lint_before))
 
-    def test_verify_build_regression_only_fails_on_regression(self, monkeypatch):
-        from models import RepoSetup
-        from workflow.runner import _handle_verify_build
+        # When the workflow evaluates the lint step
+        outcome = _handle_verify_lint(wf.steps[1], ctx)
 
-        red = VerifyOutcome(passed=False)
-        monkeypatch.setattr("post_hooks.verify_build", lambda _d, _c="": red)
-        wf = _workflow(
-            [
-                {"kind": "verify_build", "name": "build", "gate": "regression_only"},
-                {"kind": "run_agent"},
-                {"kind": "ensure_pr", "strategy": "create"},
-            ]
-        )
-        ctx = _real_ctx(wf, setup=RepoSetup(repo_dir="/r", branch="b", build_before=True))
-        assert _handle_verify_build(wf.steps[0], ctx).failed
+        # Then it records the failure and blocks only if lint passed before
+        assert outcome.data["lint_passed"] is False
+        assert outcome.failed is lint_before
 
     def test_verify_lint_read_only_is_informational(self, monkeypatch):
         from models import RepoSetup
         from workflow.runner import _handle_verify_lint
 
-        # read_only workflow: a lint failure must not gate (symmetry with build).
+        # Given a read-only workflow and a failing lint check
         red = VerifyOutcome(passed=False)
         monkeypatch.setattr("post_hooks.verify_lint", lambda _d, _c="": red)
         wf = _workflow(
@@ -573,7 +565,12 @@ class TestVerifyHandlers:
             read_only=True,
         )
         ctx = _real_ctx(wf, setup=RepoSetup(repo_dir="/r", branch="b", lint_before=True))
-        assert _handle_verify_lint(wf.steps[1], ctx).succeeded
+
+        # When the lint step runs
+        outcome = _handle_verify_lint(wf.steps[1], ctx)
+
+        # Then the result is informational
+        assert outcome.succeeded
 
 
 class TestCloneAndHydrateHandlers:

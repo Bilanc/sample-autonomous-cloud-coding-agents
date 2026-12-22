@@ -230,8 +230,8 @@ def write_terminal(task_id: str, status: str, result: dict | None = None) -> Non
             return
         now = _now_iso()
         expr_names = {"#s": "status"}
-        # Mixed value types: most are strings, but build_passed/lint_passed are
-        # persisted as native booleans (the reconciler reads them via .BOOL).
+        # Mixed value types: most are strings, but lint_passed is
+        # persisted as a native boolean.
         expr_values: dict[str, object] = {
             ":s": status,
             ":t": now,
@@ -284,15 +284,6 @@ def write_terminal(task_id: str, status: str, result: dict | None = None) -> Non
             if result.get("memory_written") is not None:
                 update_parts.append("memory_written = :mw")
                 expr_values[":mw"] = result["memory_written"]
-            # Persist the post-hook verify outcomes so they're observable on the
-            # task record (orchestration reconciler / dashboards / replay
-            # bundle), not just consumed in-process by the gate. build_passed/
-            # lint_passed were historically dropped here (present on TaskResult but
-            # never written) — persist both so a consumer sees WHY a task passed/
-            # failed verification, as a structured signal.
-            if result.get("build_passed") is not None:
-                update_parts.append("build_passed = :bp")
-                expr_values[":bp"] = bool(result["build_passed"])
             if result.get("lint_passed") is not None:
                 update_parts.append("lint_passed = :lp")
                 expr_values[":lp"] = bool(result["lint_passed"])

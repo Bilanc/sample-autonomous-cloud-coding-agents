@@ -1398,8 +1398,7 @@ async function decrementConcurrency(userId: string): Promise<void> {
  * case, where a child depends on more than one predecessor). Best-effort: a
  * malformed value yields an empty list rather than failing the orchestration —
  * the child still branches off its base, it just won't have the predecessor
- * code merged in (surfaced as a normal build failure if it actually needed it,
- * never a silent crash here).
+ * code merged in. The agent may discover missing dependencies when it runs checks.
  */
 function parseMergeBranches(raw: string): string[] {
   try {

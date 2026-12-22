@@ -50,10 +50,6 @@
         "kind": "run_agent"
       },
       {
-        "kind": "verify_build",
-        "gate": "regression_only"
-      },
-      {
         "kind": "ensure_pr",
         "strategy": "create"
       }

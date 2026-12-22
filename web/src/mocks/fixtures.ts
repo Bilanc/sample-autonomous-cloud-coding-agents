@@ -289,7 +289,6 @@ export function buildFixtures(now: Date = new Date(), { history = false }: Fixtu
       agent_heartbeat_at: ago(now, 2 * HOUR + 4 * MIN),
       duration_s: 1260,
       cost_usd: 2.31,
-      build_passed: true,
       lint_passed: true,
       turns_completed: 27,
     }),
@@ -304,7 +303,6 @@ export function buildFixtures(now: Date = new Date(), { history = false }: Fixtu
       agent_heartbeat_at: ago(now, 3 * HOUR + 30),
       duration_s: 3540,
       cost_usd: 5,
-      build_passed: false,
       lint_passed: true,
       turns_completed: 58,
       error_message: 'Task exceeded max_budget_usd (5.00)',
@@ -361,7 +359,6 @@ export function buildFixtures(now: Date = new Date(), { history = false }: Fixtu
       updated_at: ago(now, 71 * HOUR),
       duration_s: 2400,
       cost_usd: 1.12,
-      build_passed: true,
       lint_passed: true,
     }),
     // Two whose pull request has ended, one each way: the last line of their activity says how, on a later day.
@@ -378,7 +375,6 @@ export function buildFixtures(now: Date = new Date(), { history = false }: Fixtu
       updated_at: ago(now, 9 * DAY),
       duration_s: 1140,
       cost_usd: 0.87,
-      build_passed: true,
       lint_passed: true,
     }),
     task(now, {
@@ -393,14 +389,13 @@ export function buildFixtures(now: Date = new Date(), { history = false }: Fixtu
       updated_at: ago(now, 6 * DAY),
       duration_s: 1140,
       cost_usd: 1.43,
-      build_passed: true,
       lint_passed: true,
     }),
   ];
 
   const events: Record<string, TaskEvent[]> = {
     [MOCK_IDS.noChanges]: lifecycle(now, MOCK_IDS.noChanges, 50 * MIN - 8, [
-      [50 * MIN - 20, 'agent_milestone', { milestone: 'repo_setup_complete', details: 'branch=bgagent/nochange/add-a-codeowners-file build_before=True' }],
+      [50 * MIN - 20, 'agent_milestone', { milestone: 'repo_setup_complete', details: 'branch=bgagent/nochange/add-a-codeowners-file' }],
       [50 * MIN - 21, 'agent_milestone', { milestone: 'step:implement:start' }],
       [50 * MIN - 28, 'agent_tool_call', tool('Bash', "{'command': 'ls -a && find . -name CODEOWNERS', 'description': 'Check whether a CODEOWNERS file already exists'}")],
       [50 * MIN - 30, 'agent_turn', { turn: 2, text_preview: 'A CODEOWNERS file already exists at the root.' }],
@@ -409,7 +404,7 @@ export function buildFixtures(now: Date = new Date(), { history = false }: Fixtu
       [49 * MIN, 'task_failed', { final_status: 'FAILED' }],
     ]),
     [MOCK_IDS.running]: lifecycle(now, MOCK_IDS.running, 6 * MIN, [
-      [5 * MIN + 50, 'agent_milestone', { milestone: 'repo_setup_complete', details: 'branch=bgagent/running1/fix-flaky-retry-test build_before=True' }],
+      [5 * MIN + 50, 'agent_milestone', { milestone: 'repo_setup_complete', details: 'branch=bgagent/running1/fix-flaky-retry-test' }],
       [5 * MIN + 45, 'agent_milestone', { milestone: 'step:implement:start' }],
       [5 * MIN + 2, 'agent_turn', { turn: 1, text_preview: '', tool_calls_count: 0 }],
       [5 * MIN + 1, 'agent_turn', { turn: 2, text_preview: '', tool_calls_count: 1 }],
@@ -442,7 +437,7 @@ export function buildFixtures(now: Date = new Date(), { history = false }: Fixtu
       [2 * MIN, 'agent_milestone', { milestone: 'approval_requested', ...APPROVAL_REQUEST, input_preview: APPROVAL_INPUT }],
     ]),
     [MOCK_IDS.ecs]: lifecycle(now, MOCK_IDS.ecs, 18 * MIN, [
-      [17 * MIN, 'agent_milestone', { milestone: 'repo_setup_complete', details: 'branch=bgagent/ecsquiet/pin-terraform-providers build_before=True' }],
+      [17 * MIN, 'agent_milestone', { milestone: 'repo_setup_complete', details: 'branch=bgagent/ecsquiet/pin-terraform-providers' }],
       [17 * MIN - 5, 'agent_milestone', { milestone: 'step:implement:start' }],
       [3 * MIN, 'agent_turn', { turn: 22, text_preview: 'Every module now pins its providers. Running terraform validate on each of them.' }],
     ]),
@@ -450,8 +445,7 @@ export function buildFixtures(now: Date = new Date(), { history = false }: Fixtu
       [2 * HOUR + 20 * MIN, 'agent_milestone', { milestone: 'repo_setup_complete', details: 'branch=bgagent/donepr01/fix-dark-mode-contrast' }],
       [2 * HOUR + 19 * MIN, 'agent_milestone', { milestone: 'step:implement:start' }],
       [2 * HOUR + 15 * MIN, 'agent_tool_call', tool('Edit', "{'file_path': '/workspace/acme/web-frontend/src/settings/theme.css'}")],
-      [2 * HOUR + 10 * MIN, 'agent_milestone', { milestone: 'step:build:start' }],
-      [2 * HOUR + 8 * MIN, 'agent_milestone', { milestone: 'step:build:succeeded' }],
+      [2 * HOUR + 10 * MIN, 'agent_tool_call', tool('Bash', "{'command': 'npm run build'}")],
       [2 * HOUR + 6 * MIN, 'agent_milestone', { milestone: 'step:open_pr:start' }],
       [2 * HOUR + 5 * MIN, 'agent_milestone', { milestone: 'pr_created' }],
       [2 * HOUR + 5 * MIN, 'pr_url', { pr_url: 'https://github.com/acme/web-frontend/pull/482' }],

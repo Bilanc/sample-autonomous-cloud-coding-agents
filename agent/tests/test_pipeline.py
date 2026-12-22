@@ -70,7 +70,6 @@ class TestCedarPoliciesInjection:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         captured_config: TaskConfig | None = None
@@ -89,7 +88,6 @@ class TestCedarPoliciesInjection:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch(
                 "pipeline.ensure_pr",
@@ -138,7 +136,6 @@ class TestCedarPoliciesInjection:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         captured_config: TaskConfig | None = None
@@ -157,7 +154,6 @@ class TestCedarPoliciesInjection:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch(
                 "pipeline.ensure_pr",
@@ -207,7 +203,6 @@ class TestCedarPoliciesInjection:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir=str(tmp_path),
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         agent_ran = False
@@ -293,7 +288,6 @@ class TestCedarPoliciesInjection:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, config, cwd=None, trajectory=None):
@@ -315,7 +309,6 @@ class TestCedarPoliciesInjection:
 
         with (
             patch("pipeline.ensure_committed", side_effect=fake_ensure_committed),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch(
                 "pipeline.ensure_pr",
@@ -341,7 +334,7 @@ class TestCedarPoliciesInjection:
 
 
 class TestRepoLessPipeline:
-    """#248 Phase 3: a repo-less workflow runs the agent with no clone/build/PR."""
+    """#248 Phase 3: a repo-less workflow runs the agent with no clone/lint/PR."""
 
     @staticmethod
     def _mock_span() -> MagicMock:
@@ -917,7 +910,7 @@ class TestRepoLessPipeline:
     ):
         # PR review #296 finding #3: requires_repo:false means repo-OPTIONAL, not
         # repo-forbidden. When a repo IS supplied for default/agent-v1, the agent
-        # must clone/build/PR (repo-bound path) to match the repo-bound prompt the
+        # must clone/lint/PR (repo-bound path) to match the repo-bound prompt the
         # orchestrator assembled — NOT silently take the repo-less branch and skip
         # the clone. So setup_repo MUST be called here.
         monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
@@ -925,7 +918,6 @@ class TestRepoLessPipeline:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, config, cwd=None, trajectory=None):
@@ -936,7 +928,6 @@ class TestRepoLessPipeline:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", return_value="https://github.com/org/repo/pull/1"),
             patch("pipeline.get_disk_usage", return_value=0),
@@ -981,13 +972,13 @@ class TestRepoLessPipeline:
     ):
         # A REPO-FUL artifact workflow clones for context but its terminal outcome
         # is a DOCUMENT, not a PR. It must take the repo-bound path (clone), then
-        # deliver the result as an artifact and SKIP the build/PR post-hooks.
+        # deliver the result as an artifact and SKIP the lint/PR post-hooks.
         #
         # No such workflow ships today, so this uses a synthetic one: the branch is
         # selected by the workflow CONTRACT (terminal_outcomes.primary == artifact
         # AND requires_repo), not by a workflow id, and without a test the branch
         # could be deleted or inverted silently. Getting it wrong means opening an
-        # empty PR for a document task, or running a build that was never wanted.
+        # empty PR for a document task, or running lint that was never wanted.
         #
         # A coding workflow requires a repository whether its file says so or
         # leaves the line out (the domain default, Workflow.resolved_requires_repo):
@@ -997,7 +988,6 @@ class TestRepoLessPipeline:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
         artifact_text = '{"summary": "two features", "items": []}'
 
@@ -1032,13 +1022,12 @@ class TestRepoLessPipeline:
                 return_value="s3://artifacts-bkt/artifacts/artifact-1/result.md",
             ) as mock_deliver,
             # Stubbed with what the real hooks return, so that a run that takes
-            # the build and pull-request hooks after all fails in the assertions
+            # the lint and pull-request hooks after all fails in the assertions
             # below, not on a stub's return value or on a real lint command.
             patch("pipeline.ensure_pr", return_value=None) as mock_ensure_pr,
             patch(
-                "pipeline.verify_build", return_value=VerifyOutcome(passed=True)
-            ) as mock_verify_build,
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
+                "pipeline.verify_lint", return_value=VerifyOutcome(passed=True)
+            ) as mock_verify_lint,
             patch("pipeline.ensure_committed", return_value=False) as mock_ensure_committed,
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -1055,11 +1044,11 @@ class TestRepoLessPipeline:
                 resolved_workflow={"id": "synthetic/artifact-repoful-v1", "version": "1.0.0"},
             )
 
-        # Repo-bound path ran (clone), plan delivered as artifact, PR/build skipped.
+        # Repo-bound path ran (clone), plan delivered as artifact, PR/lint skipped.
         mock_setup_repo.assert_called_once()
         mock_deliver.assert_called_once()
         mock_ensure_pr.assert_not_called()
-        mock_verify_build.assert_not_called()
+        mock_verify_lint.assert_not_called()
         mock_ensure_committed.assert_not_called()
         assert result["status"] == "success"
         assert result["pr_url"] is None
@@ -1091,7 +1080,6 @@ class TestCancelSkipsPostHooks:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
@@ -1112,7 +1100,6 @@ class TestCancelSkipsPostHooks:
 
         with (
             patch("pipeline.ensure_committed", mock_ensure_committed),
-            patch("pipeline.verify_build"),
             patch("pipeline.verify_lint"),
             patch("pipeline.ensure_pr", mock_ensure_pr),
             patch("pipeline.get_disk_usage", return_value=0),
@@ -1160,7 +1147,6 @@ class TestCancelSkipsPostHooks:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
@@ -1177,7 +1163,6 @@ class TestCancelSkipsPostHooks:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", mock_ensure_pr),
             patch("pipeline.get_disk_usage", return_value=0),
@@ -1205,8 +1190,7 @@ class TestCancelSkipsPostHooks:
     @patch("pipeline.discover_project_config")
     @patch("repo.setup_repo")
     @patch("pipeline.task_span")
-    @pytest.mark.usefixtures("workflow_with_build_step")
-    def test_jira_card_not_moved_to_in_review_on_build_failure(
+    def test_jira_card_moved_to_in_review_when_pr_opens(
         self,
         mock_task_span,
         mock_setup_repo,
@@ -1215,16 +1199,12 @@ class TestCancelSkipsPostHooks:
         mock_run_agent,
         monkeypatch,
     ):
-        """review blocker #9a: ensure_pr opens a PR even on a FAILED build (so the
-        human sees the broken diff), so the Jira In Progress → In Review transition
-        must gate on build_passed — not merely on pr_url — or the board lies that
-        the work is ready for review. Mirrors the Linear success-only twin."""
+        """Opening a pull request moves the Jira card to In Review."""
         monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
         monkeypatch.setenv("AWS_REGION", "us-east-1")
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
@@ -1240,8 +1220,6 @@ class TestCancelSkipsPostHooks:
         mock_transition = MagicMock()
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            # FAILED build — ensure_pr still opens the PR below.
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=False)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", return_value="https://github.com/o/r/pull/9"),
             patch("pipeline.transition_pr_opened", mock_transition),
@@ -1258,67 +1236,7 @@ class TestCancelSkipsPostHooks:
                 task_description="x",
                 github_token="ghp_test",
                 aws_region="us-east-1",
-                task_id="t-jira-failbuild",
-                channel_source="jira",
-                channel_metadata={"jira_issue_key": "ABC-1"},
-            )
-        # PR opened, but the Jira card was NOT advanced to In Review on the red build.
-        mock_transition.assert_not_called()
-
-    @patch("runner.run_agent")
-    @patch("pipeline.build_system_prompt")
-    @patch("pipeline.discover_project_config")
-    @patch("repo.setup_repo")
-    @patch("pipeline.task_span")
-    def test_jira_card_moved_to_in_review_without_build_step(
-        self,
-        mock_task_span,
-        mock_setup_repo,
-        _mock_discover,
-        _mock_build_prompt,
-        mock_run_agent,
-        monkeypatch,
-    ):
-        """A workflow without a build step still moves the Jira card to In Review."""
-        monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
-        monkeypatch.setenv("AWS_REGION", "us-east-1")
-        mock_setup_repo.return_value = RepoSetup(
-            repo_dir="/workspace/repo",
-            branch="bgagent/test/branch",
-            build_before=True,
-        )
-
-        async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
-            return AgentResult(status="success", turns=2, cost_usd=0.01, num_turns=2)
-
-        mock_run_agent.side_effect = fake_run_agent
-
-        mock_span = MagicMock()
-        mock_span.__enter__ = MagicMock(return_value=mock_span)
-        mock_span.__exit__ = MagicMock(return_value=False)
-        mock_task_span.return_value = mock_span
-
-        mock_transition = MagicMock()
-        with (
-            patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
-            patch("pipeline.ensure_pr", return_value="https://github.com/o/r/pull/9"),
-            patch("pipeline.transition_pr_opened", mock_transition),
-            patch("pipeline.get_disk_usage", return_value=0),
-            patch("pipeline.print_metrics"),
-            patch("pipeline.task_state") as mock_task_state_mod,
-        ):
-            mock_task_state_mod.get_task = MagicMock(return_value={"status": "RUNNING"})
-            mock_task_state_mod.TaskFetchError = Exception
-            from pipeline import run_task
-
-            run_task(
-                repo_url="o/r",
-                task_description="x",
-                github_token="ghp_test",
-                aws_region="us-east-1",
-                task_id="t-jira-okbuild",
+                task_id="t-jira-pr",
                 channel_source="jira",
                 channel_metadata={"jira_issue_key": "ABC-1"},
             )
@@ -1349,7 +1267,6 @@ class TestCancelSkipsPostHooks:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         # Phase marker: the post-hook reload is the only load_workflow call that
@@ -1378,7 +1295,6 @@ class TestCancelSkipsPostHooks:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", mock_ensure_pr),
             patch("pipeline.get_disk_usage", return_value=0),
@@ -1443,7 +1359,6 @@ class TestTraceThreading:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         captured_config: TaskConfig | None = None
@@ -1462,7 +1377,6 @@ class TestTraceThreading:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch(
                 "pipeline.ensure_pr",
@@ -1511,7 +1425,6 @@ class TestTraceThreading:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         captured_config: TaskConfig | None = None
@@ -1530,7 +1443,6 @@ class TestTraceThreading:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch(
                 "pipeline.ensure_pr",
@@ -1578,7 +1490,6 @@ class TestTraceThreading:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         captured_config: TaskConfig | None = None
@@ -1597,7 +1508,6 @@ class TestTraceThreading:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch(
                 "pipeline.ensure_pr",
@@ -1646,7 +1556,6 @@ class TestTraceThreading:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         captured_config: TaskConfig | None = None
@@ -1665,7 +1574,6 @@ class TestTraceThreading:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch(
                 "pipeline.ensure_pr",
@@ -1719,7 +1627,6 @@ class TestTraceS3Upload:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
@@ -1738,7 +1645,6 @@ class TestTraceS3Upload:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", return_value=None),
             patch("pipeline.get_disk_usage", return_value=0),
@@ -1793,7 +1699,6 @@ class TestTraceS3Upload:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
@@ -1808,7 +1713,6 @@ class TestTraceS3Upload:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", return_value=None),
             patch("pipeline.get_disk_usage", return_value=0),
@@ -1864,7 +1768,6 @@ class TestTraceS3Upload:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
@@ -1879,7 +1782,6 @@ class TestTraceS3Upload:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", return_value=None),
             patch("pipeline.get_disk_usage", return_value=0),
@@ -1926,7 +1828,6 @@ class TestTraceS3Upload:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
@@ -1944,7 +1845,6 @@ class TestTraceS3Upload:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             # A DELIVERED task (a PR was opened) — this test is about trace-upload
             # fail-open, not the no-deliverable delivery gate. Returning a PR keeps
@@ -2001,7 +1901,6 @@ class TestTraceS3Upload:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
@@ -2020,7 +1919,6 @@ class TestTraceS3Upload:
 
         with (
             patch("pipeline.ensure_committed") as mock_ensure_committed,
-            patch("pipeline.verify_build"),
             patch("pipeline.verify_lint"),
             patch("pipeline.ensure_pr") as mock_ensure_pr,
             patch("pipeline.get_disk_usage", return_value=0),
@@ -2080,7 +1978,6 @@ class TestTraceS3Upload:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
@@ -2101,7 +1998,6 @@ class TestTraceS3Upload:
 
         with (
             patch("pipeline.ensure_committed") as mock_ensure_committed,
-            patch("pipeline.verify_build"),
             patch("pipeline.verify_lint"),
             patch("pipeline.ensure_pr") as mock_ensure_pr,
             patch("pipeline.get_disk_usage", return_value=0),
@@ -2168,7 +2064,6 @@ class TestTraceS3Upload:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
@@ -2188,7 +2083,6 @@ class TestTraceS3Upload:
 
         with (
             patch("pipeline.ensure_committed"),
-            patch("pipeline.verify_build"),
             patch("pipeline.verify_lint"),
             patch("pipeline.ensure_pr"),
             patch("pipeline.get_disk_usage", return_value=0),
@@ -2235,7 +2129,6 @@ class TestTraceCrashPath:
     @patch("repo.setup_repo")
     @patch("pipeline.task_span")
     @patch("pipeline.task_state")
-    @pytest.mark.usefixtures("workflow_with_build_step")
     def test_crash_path_uploads_trace_and_threads_uri(
         self,
         mock_task_state,
@@ -2253,7 +2146,6 @@ class TestTraceCrashPath:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
@@ -2272,11 +2164,10 @@ class TestTraceCrashPath:
         mock_task_span.return_value = mock_span
 
         # Force a crash after agent completes but before terminal write:
-        # ``verify_build`` raises, which escapes to the outer except.
+        # ``verify_lint`` raises, which escapes to the outer except.
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", side_effect=RuntimeError("build verify boom")),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
+            patch("pipeline.verify_lint", side_effect=RuntimeError("lint verify boom")),
             patch("pipeline.ensure_pr", return_value=None),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -2316,7 +2207,6 @@ class TestTraceCrashPath:
     @patch("repo.setup_repo")
     @patch("pipeline.task_span")
     @patch("pipeline.task_state")
-    @pytest.mark.usefixtures("workflow_with_build_step")
     def test_crash_path_upload_exception_does_not_mask_original_error(
         self,
         mock_task_state,
@@ -2336,7 +2226,6 @@ class TestTraceCrashPath:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
@@ -2354,8 +2243,7 @@ class TestTraceCrashPath:
 
         with (
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", side_effect=ValueError("original pipeline error")),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
+            patch("pipeline.verify_lint", side_effect=ValueError("original pipeline error")),
             patch("pipeline.ensure_pr", return_value=None),
             patch("pipeline.get_disk_usage", return_value=0),
             patch("pipeline.print_metrics"),
@@ -2467,7 +2355,7 @@ class TestEarlyAckOrdering:
 
     The fix moved the channel ACK (token resolve → 👀 react_task_started →
     "starting" comment) to BEFORE the multi-minute ``setup_repo`` baseline so a
-    picked-up task doesn't look dead during the pre-agent build, and so a
+    picked-up task doesn't look dead during repository setup, and so a
     setup-phase failure has a 👀 to swap to ❌. These tests pin both halves:
     (1) the ACK fires before ``setup_repo``, and (2) a ``setup_repo`` crash still
     swaps the 👀 to ❌ via ``react_task_finished(success=False,
@@ -2501,7 +2389,6 @@ class TestEarlyAckOrdering:
         mock_setup_repo.return_value = RepoSetup(
             repo_dir="/workspace/repo",
             branch="bgagent/test/branch",
-            build_before=True,
         )
 
         async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
@@ -2521,7 +2408,6 @@ class TestEarlyAckOrdering:
             patch("pipeline.transition_task_started") as m_transition,
             patch("pipeline.configure_channel_mcp"),
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", return_value="https://github.com/o/r/pull/1"),
             patch("pipeline.get_disk_usage", return_value=0),
@@ -2572,9 +2458,9 @@ class TestEarlyAckOrdering:
         monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
         monkeypatch.setenv("AWS_REGION", "us-east-1")
 
-        # setup_repo raises (e.g. the pre-agent baseline build OOM/timeout) —
+        # setup_repo raises (e.g. a clone timeout) —
         # the outer handler must still fire the ❌ swap with the early 👀 id.
-        mock_setup_repo.side_effect = RuntimeError("baseline build blew up")
+        mock_setup_repo.side_effect = RuntimeError("clone timed out")
         mock_task_span.return_value = self._mock_span()
 
         with (
@@ -2590,7 +2476,7 @@ class TestEarlyAckOrdering:
 
             from pipeline import run_task
 
-            with pytest.raises(RuntimeError, match="baseline build blew up"):
+            with pytest.raises(RuntimeError, match="clone timed out"):
                 run_task(
                     repo_url="o/r",
                     task_description="x",
@@ -2620,7 +2506,6 @@ class TestEarlyAckOrdering:
 def _run_pipeline(
     agent_result: AgentResult,
     *,
-    build: VerifyOutcome | None = None,
     pr_url: str | None = "https://github.com/o/r/pull/1",
     setup: RepoSetup | None = None,
     task_record: dict | None = None,
@@ -2628,9 +2513,9 @@ def _run_pipeline(
 ) -> SimpleNamespace:
     """Run ``run_task`` with the agent, the repository setup and the post-hooks stubbed.
 
-    ``build`` is what the post-agent build returns (passed by default), ``pr_url``
+    ``pr_url``
     what ``ensure_pr`` returns, ``task_record`` what the cancel check reads. Returns
-    the result dict, the three mocks these tests assert on, and the calls to the
+    the result dict, the mocks these tests assert on, and the calls to the
     Linear token and reactions in the order they were made."""
 
     async def fake_run_agent(_prompt, _system_prompt, _config, cwd=None, trajectory=None):
@@ -2651,9 +2536,6 @@ def _run_pipeline(
         patch("pipeline.task_span", return_value=span),
         patch("pipeline.task_state") as task_state,
         patch("pipeline.ensure_committed", return_value=False),
-        patch(
-            "pipeline.verify_build", return_value=build or VerifyOutcome(passed=True)
-        ) as verify_build,
         patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
         patch("pipeline.ensure_pr", return_value=pr_url) as ensure_pr,
         patch("pipeline.get_disk_usage", return_value=0),
@@ -2680,7 +2562,6 @@ def _run_pipeline(
         )
     return SimpleNamespace(
         result=result,
-        verify_build=verify_build,
         ensure_pr=ensure_pr,
         react_task_finished=react_task_finished,
         linear_calls=linear.mock_calls,
@@ -2689,36 +2570,6 @@ def _run_pipeline(
 
 def _agent_succeeded(**fields) -> AgentResult:
     return AgentResult(status="success", turns=1, cost_usd=0.01, num_turns=1, **fields)
-
-
-@pytest.mark.usefixtures("workflow_with_build_step")
-class TestInertBuildIsNotReportedAsPassed:
-    """A post-agent build whose command could not run (exit 127, no such task) does
-    not gate the task, but nothing was built: neither the pull request nor the task
-    record may call that a pass."""
-
-    def test_task_succeeds_and_the_build_is_reported_as_not_run(self):
-        run = _run_pipeline(
-            _agent_succeeded(),
-            build=VerifyOutcome(passed=False, inert=True),
-            build_command="yarn install && yarn build",
-        )
-
-        # The gate stays inert: a command that cannot run is a configuration
-        # problem, not the agent's code.
-        assert run.result["status"] == "success"
-        # None is "the gate did not run" (models.TaskResult): write_terminal then
-        # stores no build_passed at all, instead of a true for a build that never
-        # started.
-        assert run.result["build_passed"] is None
-        # The pull request body is written from the same value (third argument).
-        assert run.ensure_pr.call_args.args[2] is None
-
-    def test_build_that_ran_and_passed_is_still_reported_as_passed(self):
-        run = _run_pipeline(_agent_succeeded())
-
-        assert run.result["build_passed"] is True
-        assert run.ensure_pr.call_args.args[2] is True
 
 
 class TestTurnsCompletedCountsTheAnswers:
@@ -2762,11 +2613,10 @@ class TestTurnsCompletedCountsTheAnswers:
         assert run.result["turns_completed"] == 11
 
 
-@pytest.mark.usefixtures("workflow_with_build_step")
 class TestEpisodeRecordsHowTheTaskEnded:
     """The episode written to the repository's memory is handed to later tasks on
     that repository as a past episode. It has to carry the verdict the task record
-    carries, not the result of the post-agent build."""
+    carries."""
 
     @staticmethod
     def _run(agent_result: AgentResult, **run_kwargs) -> tuple[str, str]:
@@ -2779,7 +2629,7 @@ class TestEpisodeRecordsHowTheTaskEnded:
         write_episode.assert_called_once()
         return run.result["status"], write_episode.call_args.kwargs["status"]
 
-    def test_agent_stopped_at_its_turn_limit_over_a_green_build_is_remembered_as_failed(self):
+    def test_agent_stopped_at_its_turn_limit_is_remembered_as_failed(self):
         stopped = AgentResult(
             status="error",
             error="Agent session error (subtype='error_max_turns')",
@@ -2789,19 +2639,18 @@ class TestEpisodeRecordsHowTheTaskEnded:
 
         assert self._run(stopped) == ("error", "FAILED")
 
-    def test_task_completed_over_a_build_that_was_already_red_is_remembered_as_completed(self):
-        # The regression-only gate: the build failed before the agent ran and
-        # still fails, so it does not fail the task.
-        red_before = RepoSetup(
-            repo_dir="/workspace/repo", branch="bgagent/test/branch", build_before=False
-        )
+    def test_successful_task_is_remembered_as_completed(self):
+        # Given a successful agent run
+        agent = _agent_succeeded()
 
-        outcome = self._run(_agent_succeeded(), setup=red_before, build=VerifyOutcome(passed=False))
+        # When the episode is recorded
+        outcome = self._run(agent)
 
+        # Then memory reflects task completion
         assert outcome == ("success", "COMPLETED")
 
     def test_task_that_delivered_nothing_is_remembered_as_failed(self, tmp_path):
-        # The delivery gate: the agent and the build are fine, but there is no
+        # The delivery gate: the agent succeeded, but there is no
         # pull request and no commit on the branch (tmp_path is not a repository).
         nothing_pushed = RepoSetup(repo_dir=str(tmp_path), branch="bgagent/test/branch")
 
@@ -2810,7 +2659,7 @@ class TestEpisodeRecordsHowTheTaskEnded:
         assert outcome == ("error", "FAILED")
 
     def test_hold_for_input_is_remembered_as_completed(self):
-        # Clarify-and-hold ends COMPLETED without a build or a pull request.
+        # Clarify-and-hold ends COMPLETED without a pull request.
         outcome = self._run(_agent_succeeded(clarification_question="Which page?"))
 
         assert outcome == ("success", "COMPLETED")
@@ -2843,7 +2692,6 @@ class TestHoldForInput:
             pr_url=None,
         )
 
-        run.verify_build.assert_not_called()
         run.ensure_pr.assert_not_called()
         assert run.result["status"] == "success"
         assert run.result["error"] is None
@@ -2885,30 +2733,8 @@ class TestStepMilestonesOfThePostHooks:
             "pr_created",
         ]
 
-    @pytest.mark.usefixtures("workflow_with_build_step")
-    def test_build_that_failed_is_announced_as_failed(self):
-        # The pull request is opened all the same, so that the diff can be seen.
-        milestones = self._milestones(_agent_succeeded(), build=VerifyOutcome(passed=False))
-
-        assert milestones[-4:] == [
-            "step:build:start",
-            "step:build:failed",
-            "step:open_pr:start",
-            "pr_created",
-        ]
-
-    @pytest.mark.usefixtures("workflow_with_build_step")
-    def test_build_whose_command_could_not_run_gets_no_verdict(self):
-        # Nothing was built: neither "succeeded" nor "failed" is true of it, as on
-        # the task record and in the pull request.
-        milestones = self._milestones(
-            _agent_succeeded(), build=VerifyOutcome(passed=False, inert=True)
-        )
-
-        assert milestones[-3:] == ["step:build:start", "step:open_pr:start", "pr_created"]
-
     def test_hold_for_input_announces_no_post_hook_step(self):
-        # Clarify-and-hold runs neither the build nor the pull request.
+        # Clarify-and-hold runs neither lint nor the pull request.
         milestones = self._milestones(_agent_succeeded(clarification_question="Which page?"))
 
         assert milestones[-1] == "agent_execution_complete"
@@ -3211,7 +3037,6 @@ class TestCrashedTaskIsReported:
             patch("pipeline.task_span", return_value=span),
             patch("pipeline.task_state") as task_state,
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", side_effect=RuntimeError("gh pr create timed out")),
             patch("pipeline.get_disk_usage", return_value=0),
@@ -3340,7 +3165,6 @@ class TestWhatTheAgentStepIsGiven:
             patch("pipeline.task_span", return_value=span),
             patch("pipeline.task_state") as task_state,
             patch("pipeline.ensure_committed", return_value=False),
-            patch("pipeline.verify_build", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
             patch("pipeline.ensure_pr", return_value="https://github.com/o/r/pull/1"),
             patch("pipeline.get_disk_usage", return_value=0),

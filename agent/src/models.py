@@ -168,7 +168,7 @@ class TaskConfig(BaseModel):
     dry_run: bool = False
     max_budget_usd: float | None = None
     system_prompt_overrides: str = ""
-    # The prompt names these commands even when the workflow leaves builds to the agent.
+    # The agent uses the build command as guidance.
     build_command: str = ""
     lint_command: str = ""
     # The pinned workflow this task runs ({"id", "version"}), resolved at the
@@ -185,8 +185,6 @@ class TaskConfig(BaseModel):
     # hard-deny Write/Edit rules fire for *any* read-only workflow, and drives the
     # runner's allowed_tools tightening.
     read_only: bool = False
-    # Both the baseline and the post-agent build require a declared verify_build step.
-    has_build_step: bool = False
     # The SDK tool surface for this task, from the resolved workflow's
     # ``agent_config.allowed_tools``. This is the second enforcement layer
     # alongside ``read_only``: ``run_agent`` passes it to
@@ -197,7 +195,7 @@ class TaskConfig(BaseModel):
     # non-empty list (every shipped workflow does).
     allowed_tools: list[str] = Field(default_factory=list)
     # Whether the resolved workflow requires a repo. False for repo-less
-    # knowledge workflows: the pipeline skips clone/build/PR and drives the agent
+    # knowledge workflows: the pipeline skips clone/lint/PR and drives the agent
     # + deliver_artifact steps through the workflow runner. Defaults True so
     # coding tasks (and any caller that omits it) keep the repo-bound path.
     requires_repo: bool = True
@@ -293,7 +291,7 @@ class TaskConfig(BaseModel):
 
         ``requires_repo`` defaults True, so a config that requires a repo but
         carries an empty ``repo_url`` is an illegal state the repo-bound pipeline
-        (clone/build/PR) cannot run. The create-task boundary and ``build_config``
+        (clone/lint/PR) cannot run. The create-task boundary and ``build_config``
         already enforce this upstream; this validator makes the invariant
         self-enforcing on the type so a directly-constructed ``TaskConfig`` (tests,
         future call sites) cannot represent it silently. Mirrors
@@ -315,24 +313,9 @@ class RepoSetup(BaseModel):
     repo_dir: str
     branch: str
     notes: list[str] = []
-    build_before: bool | None = None
     lint_before: bool = True
     default_branch: str = "main"
-    # True when the build verification command is INERT — it could not run
-    # at all (no build task / command not found) AND no explicit build_command
-    # was configured. In that state build-regression gating is effectively OFF
-    # (a change that breaks the build still reports success), so the agent
-    # surfaces a one-time warning on the PR. Distinct from a genuinely red build
-    # (command ran, exited non-zero), which IS meaningful gating signal.
-    build_gate_inert: bool = False
-    # Same notion for lint. True when the lint verification command is INERT
-    # — could not run at all (no lint task / command not found) AND no explicit
-    # lint_command was configured. In that state lint verification is meaningless
-    # (the default ``mise run lint`` fails for "no such task", not a real lint
-    # error), so lint_passed is treated as inert rather than a genuine FAIL.
-    # Mirrors build_gate_inert. Lint never gates the task verdict regardless
-    # (only a workflow declaring a gating verify_lint step opts in), so this
-    # affects reporting + the persisted lint_passed signal, not pass/fail gating.
+    # Skip the post-run lint check when the default command was unavailable at setup.
     lint_gate_inert: bool = False
     # The branch HEAD sha captured right after checkout, BEFORE the agent runs.
     # On a PR-iteration the post-hooks compare the final HEAD to this to decide
@@ -372,7 +355,7 @@ class AgentResult(BaseModel):
     # Clarify-before-spend: the question text captured when the agent
     # called the ``request_clarification`` tool instead of doing the work. A
     # non-empty value is the deterministic hold-and-ask signal — the pipeline
-    # skips build/PR and surfaces this question to the requester (no charge for a
+    # skips lint/PR and surfaces this question to the requester (no charge for a
     # guess). Empty when the agent proceeded normally. Preferred over the older
     # NEEDS_INPUT_MARKER text sentinel (a tool call can't be mis-reproduced).
     clarification_question: str = ""
@@ -382,12 +365,7 @@ class TaskResult(BaseModel):
     status: str
     agent_status: str = "unknown"
     pr_url: str | None = None
-    # Tri-state: True/False once the post-run gate runs; None when it did not
-    # (repo-less workflow has no build/lint; a crash before post-hooks). The
-    # None case is persisted as "absent" by write_terminal's `is not None` guard,
-    # so the replay bundle reports verification:null rather than a fictional
-    # build_passed:false for a gate that never executed.
-    build_passed: bool | None = None
+    # Keep missing lint results absent from the task record.
     lint_passed: bool | None = None
     cost_usd: float | None = None
     # `turns_completed` counts model answers. `turns_attempted` uses the CLI's

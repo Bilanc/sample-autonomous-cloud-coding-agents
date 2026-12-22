@@ -3,7 +3,7 @@
 # operates on an existing PR branch (push_resolve — no new PR), but it also
 # receives the updated predecessor branch(es) as merge_branches, which repo.py
 # merges into the working tree before the agent runs. The agent reconciles
-# conflicts, verifies the build, and pushes the same branch.
+# conflicts, chooses how to verify the changes, and pushes the same branch.
 #
 # Triggered by the platform (the A6 re-stack handler off a pull_request
 # webhook), not by a user. Writeable; Cedar principal "new_task" (the

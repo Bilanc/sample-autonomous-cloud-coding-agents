@@ -1,4 +1,4 @@
-"""Repository setup: clone, branch, mise install, initial build."""
+"""Repository setup: clone, branch, mise install, initial lint."""
 
 import os
 import re
@@ -634,8 +634,8 @@ def _refuse_pr_from_fork(config: TaskConfig, repo_dir: str, progress: Any) -> No
         )
 
 
-def _run_baseline(argv: list[str], label: str, repo_dir: str) -> subprocess.CompletedProcess:
-    """Run a baseline build or lint command the way the post-agent gate runs it.
+def _run_lint_baseline(argv: list[str], repo_dir: str) -> subprocess.CompletedProcess:
+    """Run the baseline lint command the way the post-agent gate runs it.
 
     The exec of a command without shell operators fails when its program is not
     installed or not executable. That comes back as exit 127 with the error as
@@ -643,29 +643,28 @@ def _run_baseline(argv: list[str], label: str, repo_dir: str) -> subprocess.Comp
     not run, as for the same command inside ``bash -lc``, and the ``OSError``
     does not end the task before the agent starts. A timeout still raises.
     """
-    from post_hooks import BUILD_VERIFY_TIMEOUT_S, SHELL_COMMAND_NOT_FOUND
+    from post_hooks import LINT_VERIFY_TIMEOUT_S, SHELL_COMMAND_NOT_FOUND
 
     try:
         return run_cmd(
             argv,
-            label=label,
+            label="verify-lint-pre",
             cwd=repo_dir,
             check=False,
-            timeout=BUILD_VERIFY_TIMEOUT_S,
+            timeout=LINT_VERIFY_TIMEOUT_S,
             # Stream live → the full baseline log reaches CloudWatch verbatim
             # (buffered capture would hide the failing sub-task).
             stream=True,
         )
     except OSError as exc:
-        log("WARN", f"{label}: the command could not be started: {exc}")
+        log("WARN", f"verify-lint-pre: the command could not be started: {exc}")
         return subprocess.CompletedProcess(argv, SHELL_COMMAND_NOT_FOUND, "", str(exc))
 
 
 def setup_repo(config: TaskConfig, progress: Any = None) -> RepoSetup:  # noqa: C901 -- 28 when the ceiling of 15 was set; must not grow
     """Clone repo, create branch, configure git auth, run mise install.
 
-    Returns a RepoSetup with repo_dir, branch, notes, build_before,
-    lint_before, and default_branch.
+    Returns a RepoSetup with repo_dir, branch, notes, lint_before, and default_branch.
 
     ``progress`` is optional (preserves legacy/test call shape). When present,
     transient clone/fetch retries emit ``dependency_unreachable`` blocker events.
@@ -867,13 +866,11 @@ def setup_repo(config: TaskConfig, progress: Any = None) -> RepoSetup:  # noqa: 
     # AND before every `mise run <task>`). ``mise trust <dir>`` trusts only the
     # ROOT ``mise.toml`` — but a monorepo has per-package config ROOTS
     # (``cdk/mise.toml``, ``cli/mise.toml``, ``agent/mise.toml``, ``docs/mise.toml``
-    # here). When ``mise run build`` fans out into ``//cdk:eslint`` etc. it loads
+    # here). When ``mise run lint`` fans out into ``//cdk:eslint`` etc. it loads
     # the nested config, which is UNtrusted → ``mise ERROR Config files … are not
-    # trusted`` → exit 1, and the whole build/lint gate dies in seconds BEFORE
-    # anything compiles. (`mise trust --all` only covers cwd + PARENTS, not
-    # children, so it doesn't help.) Trust every ``mise.toml`` in the clone.
-    # Without this, fresh-clone builds failed the baseline at the trust gate,
-    # indistinguishable in the log from a red build.
+    # trusted`` → exit 1, and the lint check fails before it starts.
+    # (`mise trust --all` only covers cwd + PARENTS, not children, so it
+    # doesn't help.) Trust every ``mise.toml`` in the clone.
     run_cmd(
         ["mise", "trust", repo_dir],
         label="mise-trust",
@@ -903,39 +900,34 @@ def setup_repo(config: TaskConfig, progress: Any = None) -> RepoSetup:  # noqa: 
         notes.append("mise install: OK")
 
     from post_hooks import (
-        BUILD_VERIFY_TIMEOUT_S,
         DEFAULT_LINT_COMMAND,
+        LINT_VERIFY_TIMEOUT_S,
         is_verify_command_inert,
         resolve_verify_argv,
     )
 
     lint_gate_inert = False
     if config.read_only:
-        log("SETUP", "Skipping build/lint baseline for read-only workflow (no build, no PR)")
-        notes.append("Read-only workflow: skipped pre-agent build/lint baseline (planning only)")
-        build_before, build_gate_inert = None, False
+        log("SETUP", "Skipping lint baseline for read-only workflow")
+        notes.append("Read-only workflow: skipped pre-agent lint baseline (planning only)")
         lint_before = True
     else:
-        build_before, build_gate_inert = _build_baseline(config, repo_dir, notes)
-
         # Initial lint baseline (record whether lint passes before agent changes)
         lint_argv = resolve_verify_argv(config.lint_command, DEFAULT_LINT_COMMAND)
         lint_cmd_str = " ".join(lint_argv)
         log("SETUP", f"Running initial lint ({lint_cmd_str})...")
-        # Same generous ceiling + timeout guard as the build baseline above (a
-        # slow lint must not crash the task before the agent runs). A timeout →
-        # no usable lint baseline → treat as not-a-regression.
+        # A slow lint check must not stop the agent from starting.
         try:
-            result = _run_baseline(lint_argv, "verify-lint-pre", repo_dir)
+            result = _run_lint_baseline(lint_argv, repo_dir)
         except subprocess.TimeoutExpired:
             log(
                 "WARN",
                 f"Initial lint ({lint_cmd_str}) did not finish within "
-                f"{BUILD_VERIFY_TIMEOUT_S}s — skipping baseline (not a regression)",
+                f"{LINT_VERIFY_TIMEOUT_S}s — skipping baseline (not a regression)",
             )
             notes.append(
                 f"Initial lint ({lint_cmd_str}) did not finish within "
-                f"{BUILD_VERIFY_TIMEOUT_S}s — baseline skipped (not treated as a regression)"
+                f"{LINT_VERIFY_TIMEOUT_S}s — baseline skipped (not treated as a regression)"
             )
             lint_before = True
             result = None
@@ -945,7 +937,7 @@ def setup_repo(config: TaskConfig, progress: Any = None) -> RepoSetup:  # noqa: 
             # from a genuine lint failure. The former is INERT: recording it as a
             # red lint baseline is misleading (e.g. a Node repo with no mise lint
             # task perpetually shows lint FAIL). Only flag inert for the
-            # unconfigured-default case, mirroring build_gate_inert.
+            # unconfigured-default case.
             if not config.lint_command and is_verify_command_inert(
                 result.returncode, result.stderr
             ):
@@ -1001,70 +993,11 @@ def setup_repo(config: TaskConfig, progress: Any = None) -> RepoSetup:  # noqa: 
         repo_dir=repo_dir,
         branch=branch,
         notes=notes,
-        build_before=build_before,
         lint_before=lint_before,
         default_branch=default_branch,
-        build_gate_inert=build_gate_inert,
         lint_gate_inert=lint_gate_inert,
         head_sha_before=head_sha_before,
     )
-
-
-def _build_baseline(
-    config: TaskConfig, repo_dir: str, notes: list[str]
-) -> tuple[bool | None, bool]:
-    """Return the baseline verdict and whether the default command was unavailable."""
-    # The Blueprint names a command for the agent. Only a workflow with a
-    # verification step needs the platform to run it before the agent starts.
-    if not config.has_build_step:
-        return None, False
-
-    from post_hooks import (
-        BUILD_VERIFY_TIMEOUT_S,
-        DEFAULT_BUILD_COMMAND,
-        is_infra_failure,
-        is_verify_command_inert,
-        resolve_verify_argv,
-    )
-
-    argv = resolve_verify_argv(config.build_command, DEFAULT_BUILD_COMMAND)
-    command = " ".join(argv)
-    log("SETUP", f"Running initial build ({command})...")
-    # Preserve the conservative default when the baseline times out or the host
-    # kills it. A later failure cannot be dismissed as a pre-existing problem.
-    try:
-        result = _run_baseline(argv, "verify-build-pre", repo_dir)
-    except subprocess.TimeoutExpired:
-        notes.append(
-            f"Initial build ({command}) did not finish within "
-            f"{BUILD_VERIFY_TIMEOUT_S}s — baseline skipped (not treated as a regression)"
-        )
-        log("WARN", notes[-1])
-        return True, False
-    if result.returncode == 0:
-        notes.append(f"Initial build ({command}): OK")
-        return True, False
-    if is_infra_failure(result.returncode, result.stderr):
-        notes.append(
-            f"Initial build ({command}) hit an environment fault "
-            f"(exit {result.returncode}: out of memory/disk) before agent "
-            "changes — baseline skipped (not treated as a regression)"
-        )
-        log("WARN", notes[-1])
-        return True, False
-
-    notes.append(f"Initial build ({command}) FAILED before agent changes")
-    # Only the unavailable default needs a warning on the PR. A broken
-    # explicitly configured command is already visible in the setup results.
-    inert = not config.build_command and is_verify_command_inert(result.returncode, result.stderr)
-    if inert:
-        notes.append(
-            "⚠️ Build-regression gating is INERT: no runnable `mise run build` task "
-            "in this repo and no build command configured. A change that breaks the "
-            "build will still report success. Set pipeline.buildCommand in the repo's "
-            "blueprint (e.g. 'npm run build') to enable gating."
-        )
-    return False, inert
 
 
 def _merge_predecessor_branch(repo_dir: str, pred_branch: str, notes: list[str]) -> None:
@@ -1074,7 +1007,7 @@ def _merge_predecessor_branch(repo_dir: str, pred_branch: str, notes: list[str])
     code. On a clean merge: done. On a CONFLICT: abort the merge (leaving
     the working tree clean) and record a note. We deliberately do NOT leave
     the repo in a conflicted state — the agent runs AFTER setup and a
-    half-merged tree would break its build/lint baseline. Instead the
+    half-merged tree would break its lint baseline. Instead the
     predecessor branch stays in the clone (``origin/<pred_branch>``) and the
     note tells the agent to integrate it as part of its task. This keeps
     conflict resolution agent-driven without corrupting the deterministic

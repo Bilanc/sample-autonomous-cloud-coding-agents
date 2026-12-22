@@ -47,8 +47,8 @@ export interface RepoConfig {
   readonly github_token_secret_arn?: string;
   readonly poll_interval_ms?: number;
   /**
-   * Build and lint commands shown to the agent. The workflow determines
-   * whether the platform also runs a build.
+   * Build and lint commands shown to the agent. The agent chooses when
+   * to build. The platform checks lint independently.
    */
   readonly build_command?: string;
   readonly lint_command?: string;
@@ -92,7 +92,7 @@ export interface BlueprintConfig {
   readonly system_prompt_overrides?: string;
   readonly github_token_secret_arn?: string;
   readonly poll_interval_ms?: number;
-  /** Per-repo build/lint verification commands (#1). Default mise when unset. The orchestrator threads these into the agent payload. */
+  /** Per-repo command overrides sent to the agent. Defaults to mise when unset. */
   readonly build_command?: string;
   readonly lint_command?: string;
   readonly egress_allowlist?: string[];

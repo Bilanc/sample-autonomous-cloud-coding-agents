@@ -314,22 +314,6 @@ class FakeRunCmd:
         return None
 
 
-@pytest.fixture
-def workflow_with_build_step(monkeypatch):
-    """Opt a custom workflow into platform verification for gate-specific tests."""
-    from workflow import Step, load_workflow
-
-    workflow = load_workflow("coding/new-task-v1")
-    steps = [*workflow.steps[:-1], Step(kind="verify_build", name="build"), workflow.steps[-1]]
-    workflow_with_build = workflow.model_copy(update={"steps": steps})
-    monkeypatch.setattr(
-        "workflow.load_workflow",
-        lambda workflow_id: (
-            workflow_with_build if workflow_id == workflow.id else load_workflow(workflow_id)
-        ),
-    )
-
-
 def make_task_config(**overrides) -> TaskConfig:
     """Build a TaskConfig with test-friendly defaults; ``**overrides`` win.
 

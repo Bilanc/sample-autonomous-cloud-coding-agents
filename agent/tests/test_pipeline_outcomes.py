@@ -43,87 +43,41 @@ class TestNeedsInputMarker:
 
 
 class TestResolveOverallTaskStatus:
-    def test_success_with_build_ok(self):
+    def test_success_with_lint_ok(self):
         ar = AgentResult(status="success")
-        status, err = _resolve_overall_task_status(ar, build_ok=True, pr_url="https://pr")
+        status, err = _resolve_overall_task_status(ar, lint_ok=True, pr_url="https://pr")
         assert status == "success"
         assert err is None
 
-    def test_end_turn_with_build_ok(self):
+    def test_end_turn_with_lint_ok(self):
         ar = AgentResult(status="end_turn")
-        status, err = _resolve_overall_task_status(ar, build_ok=True, pr_url=None)
+        status, err = _resolve_overall_task_status(ar, lint_ok=True, pr_url=None)
         assert status == "success"
         assert err is None
 
     def test_success_preserves_existing_error(self):
         """If agent reports success with a non-fatal error, it's preserved on success."""
         ar = AgentResult(status="success", error="non-fatal warning")
-        status, err = _resolve_overall_task_status(ar, build_ok=True, pr_url=None)
+        status, err = _resolve_overall_task_status(ar, lint_ok=True, pr_url=None)
         assert status == "success"
         assert err == "non-fatal warning"
 
-    def test_success_with_build_failed(self):
-        ar = AgentResult(status="success")
-        status, err = _resolve_overall_task_status(ar, build_ok=False, pr_url="https://pr")
+    def test_required_lint_failure_fails_a_successful_agent_run(self):
+        # Given a successful agent run
+        agent = AgentResult(status="success")
+
+        # When required lint fails after the agent finishes
+        status, error = _resolve_overall_task_status(agent, lint_ok=False, pr_url="https://pr")
+
+        # Then the task explains which check failed
         assert status == "error"
-        assert err is not None
-        assert "agent_status='success'" in err
-        assert "build_ok=False" in err
-
-    def test_success_with_build_TIMED_OUT_marks_timeout_distinctly(self):
-        # A build that exceeded the time limit must read as a
-        # TIMEOUT, not a generic build failure. The error_message carries
-        # ``build_ok=timeout`` so the platform's failure copy says "timed out".
-        ar = AgentResult(status="success")
-        status, err = _resolve_overall_task_status(
-            ar, build_ok=False, pr_url="https://pr", build_timed_out=True
-        )
-        assert status == "error"
-        assert err is not None
-        assert "build_ok=timeout" in err
-        assert "build_ok=False" not in err  # not the generic-failure marker
-
-    def test_build_failed_but_not_timeout_keeps_false_marker(self):
-        ar = AgentResult(status="success")
-        _, err = _resolve_overall_task_status(
-            ar, build_ok=False, pr_url="https://pr", build_timed_out=False
-        )
-        assert err is not None
-        assert "build_ok=False" in err
-        assert "timeout" not in err
-
-    def test_infra_failed_build_forces_error_even_when_gate_would_pass(self):
-        # The build was killed by ENOSPC/OOM (build_infra_failed).
-        # Even if the regression-only gate would pass (build_ok=True — e.g. the
-        # pre-agent baseline was ALSO infra-killed, so "already red → not a
-        # regression"), we must NOT report a false ✅ on unverified code. Forces
-        # an error with a build_ok=infra marker for the platform's honest copy.
-        ar = AgentResult(status="success", error=None)
-        overall, err = _resolve_overall_task_status(
-            ar,
-            build_ok=True,
-            pr_url="https://pr",
-            build_infra_failed=True,
-        )
-        assert overall == "error"
-        assert "build_ok=infra" in (err or "")
-
-    def test_infra_failed_marker_present_when_gate_also_fails(self):
-        ar = AgentResult(status="end_turn", error=None)
-        overall, err = _resolve_overall_task_status(
-            ar,
-            build_ok=False,
-            pr_url=None,
-            build_infra_failed=True,
-        )
-        assert overall == "error"
-        assert "build_ok=infra" in (err or "")
+        assert error == "Lint verification failed"
 
     def test_unknown_is_always_error_even_with_pr(self):
         ar = AgentResult(status="unknown", error=None)
         overall, err = _resolve_overall_task_status(
             ar,
-            build_ok=True,
+            lint_ok=True,
             pr_url="https://github.com/o/r/pull/1",
         )
         assert overall == "error"
@@ -131,26 +85,26 @@ class TestResolveOverallTaskStatus:
         assert "ResultMessage" in (err or "")
         assert "unknown" in (err or "").lower()
 
-    @pytest.mark.parametrize("build_ok", [True, False])
-    def test_unknown_merges_existing_agent_error(self, build_ok):
+    @pytest.mark.parametrize("lint_ok", [True, False])
+    def test_unknown_merges_existing_agent_error(self, lint_ok):
         ar = AgentResult(status="unknown", error="receive_response() failed: boom")
-        overall, err = _resolve_overall_task_status(ar, build_ok=build_ok, pr_url=None)
+        overall, err = _resolve_overall_task_status(ar, lint_ok=lint_ok, pr_url=None)
         assert overall == "error"
         assert err is not None
         assert "receive_response() failed: boom" in err
         assert "ResultMessage" in err
 
-    @pytest.mark.parametrize("build_ok", [True, False])
-    def test_error_status_without_message_gets_default(self, build_ok):
+    @pytest.mark.parametrize("lint_ok", [True, False])
+    def test_error_status_without_message_gets_default(self, lint_ok):
         ar = AgentResult(status="error", error=None)
-        overall, err = _resolve_overall_task_status(ar, build_ok=build_ok, pr_url=None)
+        overall, err = _resolve_overall_task_status(ar, lint_ok=lint_ok, pr_url=None)
         assert overall == "error"
         assert err is not None
         assert "agent_status='error'" in err
 
     def test_error_status_preserves_agent_error(self):
         ar = AgentResult(status="error", error="OOM killed")
-        status, err = _resolve_overall_task_status(ar, build_ok=False, pr_url=None)
+        status, err = _resolve_overall_task_status(ar, lint_ok=False, pr_url=None)
         assert status == "error"
         assert err == "OOM killed"
 
@@ -159,7 +113,7 @@ class TestResolveOverallTaskStatus:
         # promoted into the terminal reason so the CDK classifier gives a remedy.
         _record_blocker_reason("egress_denied", "blocked host", resource="pypi.org")
         ar = AgentResult(status="error", error=None)
-        overall, err = _resolve_overall_task_status(ar, build_ok=True, pr_url=None)
+        overall, err = _resolve_overall_task_status(ar, lint_ok=True, pr_url=None)
         assert overall == "error"
         assert err == "BLOCKED[egress_denied]: blocked host (resource: pypi.org)"
 
@@ -167,7 +121,7 @@ class TestResolveOverallTaskStatus:
         # A concrete SDK error must NOT be overwritten by the latch.
         _record_blocker_reason("egress_denied", "blocked host", resource="pypi.org")
         ar = AgentResult(status="error", error="receive_response() failed: boom")
-        overall, err = _resolve_overall_task_status(ar, build_ok=True, pr_url=None)
+        overall, err = _resolve_overall_task_status(ar, lint_ok=True, pr_url=None)
         assert overall == "error"
         assert err == "receive_response() failed: boom"
 
@@ -177,13 +131,13 @@ class TestResolveOverallTaskStatus:
         # reason must win over the generic SDK-no-result message.
         _record_blocker_reason("egress_denied", "blocked host", resource="pypi.org")
         ar = AgentResult(status="unknown", error=None)
-        overall, err = _resolve_overall_task_status(ar, build_ok=False, pr_url=None)
+        overall, err = _resolve_overall_task_status(ar, lint_ok=False, pr_url=None)
         assert overall == "error"
         assert err == "BLOCKED[egress_denied]: blocked host (resource: pypi.org)"
 
     def test_unknown_status_without_blocker_uses_sdk_message(self):
         ar = AgentResult(status="unknown", error=None)
-        overall, err = _resolve_overall_task_status(ar, build_ok=False, pr_url=None)
+        overall, err = _resolve_overall_task_status(ar, lint_ok=False, pr_url=None)
         assert overall == "error"
         assert "ResultMessage" in (err or "")
 
@@ -196,7 +150,7 @@ class TestResolveOverallTaskStatus:
                 "on your bedrock deployment."
             ),
         )
-        overall, err = _resolve_overall_task_status(ar, build_ok=True, pr_url=None)
+        overall, err = _resolve_overall_task_status(ar, lint_ok=True, pr_url=None)
         assert overall == "error"
         assert err is not None
         assert "not available" in err

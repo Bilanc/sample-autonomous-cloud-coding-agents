@@ -1,335 +1,44 @@
-"""Coding-lane post-hook gating honors each verify step's declared ``gate`` (#301).
+"""Only a required lint check can gate the coding workflow after the agent runs."""
 
-The inline post-hook path in ``pipeline.run_task`` consults the workflow's
-``verify_build`` / ``verify_lint`` steps through the runner's ``gate_status`` —
-the single place gate semantics live — instead of hardcoding regression-only
-gating. These tests pin:
+import pytest
 
-- ``gate: strict`` fails the task on a build regression on the coding lane
-  (and ``informational`` never gates) — end-to-end through ``run_task``.
-- Shipped workflows let the agent choose when to build.
-"""
-
-from __future__ import annotations
-
-from unittest.mock import MagicMock, patch
-
-from models import AgentResult, RepoSetup
-from pipeline import _apply_post_hook_gates
-from post_hooks import VerifyOutcome
-from workflow import Workflow
+from pipeline import _lint_gate_passes
+from workflow import Step, load_workflow
 
 
-def _workflow(steps: list[dict], **over) -> Workflow:
-    body = {
-        "id": "coding/new-task-v1",
-        "version": "1.0.0",
-        "domain": "coding",
-        "requires_repo": True,
-        "read_only": False,
-        "prompt": {"template": "do the thing"},
-        "hydration": {"sources": ["task_description"]},
-        "agent_config": {
-            "tier": "standard",
-            "allowed_tools": ["Bash", "Read"],
-            "cedar_policy_modules": ["builtin/hard_deny", "builtin/soft_deny"],
-        },
-        "steps": steps,
-        "terminal_outcomes": {"primary": "pr_url"},
-        "status": "production",
-    }
-    body.update(over)
-    return Workflow.model_validate(body)
+@pytest.mark.parametrize(
+    ("gate", "on_failure", "read_only", "passed", "before", "expected"),
+    [
+        ("strict", "fail", False, True, True, True),
+        ("strict", "fail", False, False, False, False),
+        ("strict", "fail", True, False, True, True),
+        ("strict", "continue", False, False, True, True),
+        ("strict", "skip_remaining", False, False, True, True),
+        ("informational", "fail", False, False, True, True),
+        ("regression_only", "fail", False, False, True, False),
+        ("regression_only", "fail", False, False, False, True),
+    ],
+)
+def test_declared_lint_gate(gate, on_failure, read_only, passed, before, expected):
+    # Given a workflow with an explicit lint step
+    workflow = load_workflow("coding/new-task-v1").model_copy(
+        update={"steps": [Step(kind="verify_lint", gate=gate, on_failure=on_failure)]}
+    )
+
+    # When the pipeline evaluates the lint outcome
+    allowed = _lint_gate_passes(
+        workflow, read_only=read_only, lint_passed=passed, lint_before=before
+    )
+
+    # Then the workflow's lint policy determines whether the task can succeed
+    assert allowed is expected
 
 
-_BASE_STEPS = [
-    {"kind": "clone_repo", "name": "setup"},
-    {"kind": "run_agent", "name": "implement"},
-]
+@pytest.mark.parametrize("workflow", [None, load_workflow("coding/new-task-v1")])
+def test_undeclared_lint_never_gates(workflow):
+    # Given no explicit lint step
+    # When a previously passing lint check fails
+    allowed = _lint_gate_passes(workflow, read_only=False, lint_passed=False, lint_before=True)
 
-
-def _wf_with_build_gate(gate: str | None, **over) -> Workflow:
-    build_step: dict = {"kind": "verify_build", "name": "build"}
-    if gate is not None:
-        build_step["gate"] = gate
-    steps = [*_BASE_STEPS, build_step, {"kind": "ensure_pr", "strategy": "create"}]
-    return _workflow(steps, **over)
-
-
-class TestApplyPostHookGates:
-    """Unit semantics of the inline gate resolution."""
-
-    def test_strict_gates_on_regression(self):
-        wf = _wf_with_build_gate("strict")
-        assert not _apply_post_hook_gates(
-            wf,
-            read_only=False,
-            build_passed=False,
-            lint_passed=True,
-            build_before=True,
-            lint_before=True,
-        )
-
-    def test_strict_gates_even_preexisting_failure(self):
-        # strict means ANY failure gates — including a build that was already
-        # red before the agent ran (the case regression_only forgives).
-        wf = _wf_with_build_gate("strict")
-        assert not _apply_post_hook_gates(
-            wf,
-            read_only=False,
-            build_passed=False,
-            lint_passed=True,
-            build_before=False,
-            lint_before=True,
-        )
-
-    def test_informational_never_gates(self):
-        wf = _wf_with_build_gate("informational")
-        assert _apply_post_hook_gates(
-            wf,
-            read_only=False,
-            build_passed=False,
-            lint_passed=True,
-            build_before=True,
-            lint_before=True,
-        )
-
-    def test_regression_only_gates_a_regression(self):
-        wf = _wf_with_build_gate("regression_only")
-        assert not _apply_post_hook_gates(
-            wf,
-            read_only=False,
-            build_passed=False,
-            lint_passed=True,
-            build_before=True,
-            lint_before=True,
-        )
-
-    def test_regression_only_ignores_preexisting_failure(self):
-        wf = _wf_with_build_gate("regression_only")
-        assert _apply_post_hook_gates(
-            wf,
-            read_only=False,
-            build_passed=False,
-            lint_passed=True,
-            build_before=False,
-            lint_before=True,
-        )
-
-    def test_unset_gate_defaults_to_regression_only(self):
-        wf = _wf_with_build_gate(None)
-        assert not _apply_post_hook_gates(
-            wf,
-            read_only=False,
-            build_passed=False,
-            lint_passed=True,
-            build_before=True,
-            lint_before=True,
-        )
-        assert _apply_post_hook_gates(
-            wf,
-            read_only=False,
-            build_passed=False,
-            lint_passed=True,
-            build_before=False,
-            lint_before=True,
-        )
-
-    def test_read_only_never_gates_even_strict(self):
-        wf = _wf_with_build_gate("strict", read_only=True)
-        assert _apply_post_hook_gates(
-            wf,
-            read_only=True,
-            build_passed=False,
-            lint_passed=True,
-            build_before=True,
-            lint_before=True,
-        )
-
-    def test_undeclared_verify_lint_never_gates(self):
-        # Legacy: lint is not used for terminal status unless a workflow
-        # declares the step (the shipped coding workflows do not).
-        wf = _wf_with_build_gate("regression_only")
-        assert _apply_post_hook_gates(
-            wf,
-            read_only=False,
-            build_passed=True,
-            lint_passed=False,
-            build_before=True,
-            lint_before=True,
-        )
-
-    def test_declared_strict_verify_lint_gates(self):
-        steps = [
-            *_BASE_STEPS,
-            {"kind": "verify_build", "name": "build", "gate": "regression_only"},
-            {"kind": "verify_lint", "name": "lint", "gate": "strict"},
-            {"kind": "ensure_pr", "strategy": "create"},
-        ]
-        wf = _workflow(steps)
-        assert not _apply_post_hook_gates(
-            wf,
-            read_only=False,
-            build_passed=True,
-            lint_passed=False,
-            build_before=True,
-            lint_before=True,
-        )
-
-    def test_advisory_on_failure_continue_does_not_gate(self):
-        # on_failure: continue marks the step advisory — the runner records the
-        # failure and proceeds, so the inline verdict must not gate either.
-        steps = [
-            *_BASE_STEPS,
-            {"kind": "verify_build", "name": "build", "gate": "regression_only"},
-            {
-                "kind": "verify_lint",
-                "name": "lint",
-                "gate": "strict",
-                "on_failure": "continue",
-            },
-            {"kind": "ensure_pr", "strategy": "create"},
-        ]
-        wf = _workflow(steps)
-        assert _apply_post_hook_gates(
-            wf,
-            read_only=False,
-            build_passed=True,
-            lint_passed=False,
-            build_before=True,
-            lint_before=True,
-        )
-
-    def test_missing_workflow_does_not_introduce_a_build_gate(self):
-        # Given a workflow that could not be loaded after the agent ran
-        # When the pipeline determines the final status
-        ok = _apply_post_hook_gates(
-            None,
-            read_only=False,
-            build_passed=None,
-            lint_passed=False,
-            build_before=True,
-            lint_before=True,
-        )
-
-        # Then there is no implicit build or lint gate
-        assert ok
-
-
-class TestRunTaskHonorsGate:
-    """End-to-end through run_task: the declared gate decides the task verdict."""
-
-    @staticmethod
-    def _span() -> MagicMock:
-        span = MagicMock()
-        span.__enter__ = MagicMock(return_value=span)
-        span.__exit__ = MagicMock(return_value=False)
-        return span
-
-    def _run(
-        self,
-        *,
-        gate: str,
-        build_passed: bool,
-        build_before: bool,
-        infra_failed: bool = False,
-        read_only: bool = False,
-    ) -> tuple[dict, MagicMock]:
-        wf = _wf_with_build_gate(gate, read_only=read_only)
-
-        async def fake_run_agent(_p, _s, _c, cwd=None, trajectory=None):
-            return AgentResult(status="success", turns=2, cost_usd=0.01, num_turns=2)
-
-        mock_ensure_pr = MagicMock(return_value="https://github.com/o/r/pull/1")
-
-        with (
-            patch("runner.run_agent", side_effect=fake_run_agent),
-            patch("pipeline.build_system_prompt", return_value="sys"),
-            patch("pipeline.discover_project_config", return_value=None),
-            patch(
-                "repo.setup_repo",
-                return_value=RepoSetup(
-                    repo_dir="/workspace/repo",
-                    branch="bgagent/test/branch",
-                    build_before=build_before,
-                ),
-            ),
-            patch("pipeline.task_span", return_value=self._span()),
-            patch("pipeline.task_state"),
-            patch("pipeline.ensure_committed", return_value=False),
-            patch(
-                "pipeline.verify_build",
-                return_value=VerifyOutcome(passed=build_passed, infra_failed=infra_failed),
-            ),
-            patch("pipeline.verify_lint", return_value=VerifyOutcome(passed=True)),
-            patch("pipeline.ensure_pr", mock_ensure_pr),
-            patch("pipeline.get_disk_usage", return_value=0),
-            patch("pipeline.print_metrics"),
-            patch("workflow.load_workflow", return_value=wf),
-        ):
-            from pipeline import run_task
-
-            result = run_task(
-                repo_url="o/r",
-                task_description="x",
-                github_token="ghp_test",
-                aws_region="us-east-1",
-                task_id="t-gate",
-                resolved_workflow={"id": "coding/new-task-v1", "version": "1.0.0"},
-            )
-        return result, mock_ensure_pr
-
-    def test_strict_gate_fails_task_on_build_regression(self, monkeypatch):
-        monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
-        monkeypatch.setenv("AWS_REGION", "us-east-1")
-        result, mock_ensure_pr = self._run(gate="strict", build_passed=False, build_before=True)
-        assert result["status"] == "error"
-        # The inline ordering is preserved: ensure_pr still ran (the PR is the
-        # reviewable artifact even when the gate fails the task).
-        mock_ensure_pr.assert_called_once()
-
-    def test_strict_gate_fails_task_even_when_broken_before(self, monkeypatch):
-        # The case the legacy regression-only inline logic would have passed —
-        # strict must gate it (this is exactly what #301 makes effective).
-        monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
-        monkeypatch.setenv("AWS_REGION", "us-east-1")
-        result, _ = self._run(gate="strict", build_passed=False, build_before=False)
-        assert result["status"] == "error"
-
-    def test_informational_gate_never_fails_task(self, monkeypatch):
-        # A build regression that regression_only/strict would gate — the
-        # author opted out via gate: informational, so the task succeeds.
-        monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
-        monkeypatch.setenv("AWS_REGION", "us-east-1")
-        result, mock_ensure_pr = self._run(
-            gate="informational", build_passed=False, build_before=True
-        )
-        assert result["status"] == "success"
-        mock_ensure_pr.assert_called_once()
-
-    def test_read_only_workflow_survives_a_build_killed_by_the_host(self, monkeypatch):
-        # A custom read-only workflow may opt into an informational build.
-        # An out-of-memory error cannot invalidate the review already posted.
-        monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
-        monkeypatch.setenv("AWS_REGION", "us-east-1")
-        result, _ = self._run(
-            gate="informational",
-            read_only=True,
-            build_passed=False,
-            build_before=True,
-            infra_failed=True,
-        )
-        assert result["error"] is None
-        assert result["status"] == "success"
-
-    def test_writeable_workflow_still_fails_on_a_build_killed_by_the_host(self, monkeypatch):
-        # What the infra marker is for: code the agent changed and nobody could
-        # build must not read as a success, even where the regression-only gate
-        # would pass because the baseline was red.
-        monkeypatch.setenv("GITHUB_TOKEN", "ghp_test")
-        monkeypatch.setenv("AWS_REGION", "us-east-1")
-        result, _ = self._run(
-            gate="regression_only", build_passed=False, build_before=False, infra_failed=True
-        )
-        assert result["status"] == "error"
-        assert "build_ok=infra" in result["error"]
+    # Then the failure is informational
+    assert allowed

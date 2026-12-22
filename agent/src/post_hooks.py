@@ -836,24 +836,3 @@ def ensure_pr(
         return pr_url
     log("POST", "Failed to create PR")
     return None
-
-
-def _extract_agent_notes(repo_dir: str, branch: str, config: TaskConfig) -> str | None:
-    """Extract the "## Agent notes" section from the PR body.
-
-    Checks the existing PR body via `gh pr view`. Returns the text content
-    of the "## Agent notes" section, or None if not found.
-    """
-    body = _gh_pr_field(repo_dir, branch, config.repo_url, "body")
-    if not body:
-        return None
-    # Find "## Agent notes" section
-    match = re.search(
-        r"##\s*Agent\s*notes\s*\n(.*?)(?=\n##\s|\Z)",
-        body,
-        re.DOTALL | re.IGNORECASE,
-    )
-    if match:
-        notes = match.group(1).strip()
-        return notes or None
-    return None

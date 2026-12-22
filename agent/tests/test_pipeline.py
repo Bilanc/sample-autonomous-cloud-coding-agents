@@ -2766,10 +2766,7 @@ class TestEpisodeRecordsHowTheTaskEnded:
     @staticmethod
     def _run(agent_result: AgentResult, **run_kwargs) -> tuple[str, str]:
         """The status of the task's result, and the status its episode was written with."""
-        with (
-            patch("pipeline._extract_agent_notes", return_value=None),
-            patch("pipeline.agent_memory.write_task_episode", return_value=True) as write_episode,
-        ):
+        with patch("pipeline.agent_memory.write_task_episode", return_value=True) as write_episode:
             run = _run_pipeline(agent_result, memory_id="mem-1", **run_kwargs)
         write_episode.assert_called_once()
         return run.result["status"], write_episode.call_args.kwargs["status"]

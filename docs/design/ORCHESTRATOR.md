@@ -27,7 +27,7 @@ The orchestrator is deliberately scoped. It handles coordination and bookkeeping
 |---|---|
 | Task lifecycle | Accept tasks, drive them through the state machine to a terminal state, persist state at each transition |
 | Admission control | Validate repo onboarding, concurrency limits, rate limits, idempotency |
-| Context hydration | Assemble the agent prompt from user input, GitHub data, memory, and repo config |
+| Context hydration | Assemble the agent prompt from user input, GitHub data, and repo config |
 | Session management | Start the compute session, monitor backend liveness and heartbeats where applicable, detect completion |
 | Result inference | Determine success or failure from agent response, DynamoDB record, and GitHub state |
 | Finalization | Update status, emit events, release concurrency, persist audit records |
@@ -41,7 +41,7 @@ The orchestrator is deliberately scoped. It handles coordination and bookkeeping
 | Request authentication | Input gateway | [INPUT_GATEWAY.md](./INPUT_GATEWAY.md) |
 | Agent logic (clone, code, test, PR) | Agent runtime | [COMPUTE.md](./COMPUTE.md) |
 | Compute substrate internals (VM/task provisioning, image pull) | Selected compute service | [COMPUTE.md](./COMPUTE.md) |
-| Memory storage and retrieval | AgentCore Memory | [MEMORY.md](./MEMORY.md) |
+| Cross-task memory (disabled) | AgentCore Memory | [MEMORY.md](./MEMORY.md) |
 | Repository onboarding | Blueprint construct | [REPO_ONBOARDING.md](./REPO_ONBOARDING.md) |
 
 ## Task state machine
@@ -55,7 +55,7 @@ Every task moves through a finite set of states from creation to a terminal outc
 | `PENDING_UPLOADS` | Presigned-upload task awaiting client file uploads | Minutes (30-min auto-cancel) |
 | `QUEUED` | Admission-capped task awaiting a free concurrency slot (#441) | Minutes to hours (24h backstop) |
 | `SUBMITTED` | Task accepted, awaiting orchestration | Milliseconds |
-| `HYDRATING` | Fetching GitHub data, querying memory, assembling prompt | Seconds |
+| `HYDRATING` | Fetching GitHub data and assembling the prompt | Seconds |
 | `RUNNING` | Agent session active in compute environment | Minutes to hours |
 | `AWAITING_APPROVAL` | Cedar HITL soft-deny gate fired; paused on human decision | Minutes to hours |
 | `FINALIZING` | Result inference and cleanup in progress | Seconds |
@@ -190,9 +190,9 @@ Runs as a distinct top-level step (`pre-flight` in `orchestrate-task.ts`, via `r
 
 ### Step 3: Context hydration
 
-Assembles the agent's user prompt and transitions the task to `HYDRATING`. The implementation lives in `context-hydration.ts`. What it does, by resolved workflow:
+Assembles the agent's user prompt and transitions the task to `HYDRATING`. The implementation lives in `context-hydration.ts`. The CDK stack leaves `MEMORY_ID` unset, so tasks with and without a repository skip [cross-task memory](./MEMORY.md) during hydration and finalization.
 
-**Non-PR workflows (e.g. `coding/new-task-v1`):** Fetches the GitHub issue (title, body, comments) if `issue_number` is set, loads memory from past tasks, and combines everything with the user's task description.
+**Non-PR workflows (e.g. `coding/new-task-v1`):** Fetches the GitHub issue (title, body, comments) if `issue_number` is set and combines it with the user's task description.
 
 **PR workflows (`coding/pr-iteration-v1` / `coding/pr-review-v1`):** Fetches PR metadata, conversation comments, changed files (REST), and inline review comments (GraphQL, resolved threads filtered out) in four parallel calls. Extracts `head_ref` and `base_ref` for branch resolution.
 
@@ -241,7 +241,7 @@ After the session ends, the orchestrator determines the outcome from multiple si
 | error | No | any | `FAILED` |
 | unknown | - | - | `FAILED` |
 
-**Cleanup:** Update task status with metadata (PR URL, cost, duration). Set TTL for data retention (default 90 days). Emit task events. Release concurrency counter. Send notifications. Persist code attribution to memory. For `lambda-microvm`, finalization must call `TerminateMicrovm` after writing the terminal outcome: nothing in the guest self-terminates, and the 28,800-second maximum is a safety bound rather than cleanup.
+**Cleanup:** Update task status with metadata (PR URL, cost, duration). Set TTL for data retention (default 90 days). Emit task events. Release concurrency counter. Send notifications. For `lambda-microvm`, finalization must call `TerminateMicrovm` after writing the terminal outcome: nothing in the guest self-terminates, and the 28,800-second maximum is a safety bound rather than cleanup.
 
 ### Step execution contract
 
@@ -318,7 +318,6 @@ Long-running distributed systems fail. The orchestrator is designed so that ever
 | Admission | DynamoDB unavailable | Retry 3x with backoff, then reject |
 | Admission | Concurrency counter drifted | Reconciliation Lambda corrects every 15 minutes |
 | Hydration | GitHub API down/rate limited | Retry with backoff. Fail if issue is essential; degrade if user also provided a description |
-| Hydration | Memory service unavailable | Proceed without memory (it is enrichment, not required) |
 | Hydration | Guardrail blocks content | Fail the task (content is adversarial, no retry) |
 | Hydration | Guardrail API unavailable | Fail the task (fail-closed: unscreened content never reaches agent) |
 | Session start | Selected compute service throttled | Exponential backoff. Fail after retries exhausted. |

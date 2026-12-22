@@ -876,8 +876,18 @@ describe('AgentStack', () => {
     });
   });
 
-  test('creates AgentCore Memory resource', () => {
+  test('keeps AgentCore Memory without giving its ID to the orchestrator or runtime', () => {
+    // Given a deployment that keeps the existing memory resource
     template.resourceCountIs('AWS::BedrockAgentCore::Memory', 1);
+
+    // When the stack configures the orchestrator and AgentCore runtime
+    const [, orchestrator] = Object.entries(template.findResources('AWS::Lambda::Function'))
+      .find(([id]) => id.includes('TaskOrchestratorOrchestratorFn'))!;
+    const [runtime] = Object.values(template.findResources('AWS::BedrockAgentCore::Runtime'));
+
+    // Then neither can start cross-task reads or writes from its environment
+    expect(orchestrator.Properties.Environment.Variables).not.toHaveProperty('MEMORY_ID');
+    expect(runtime!.Properties.EnvironmentVariables).not.toHaveProperty('MEMORY_ID');
   });
 
   test('the orchestration reconciler can reach BOTH surfaces\' credentials registries', () => {
@@ -1559,6 +1569,19 @@ describe('AgentStack with the ECS substrate gate (--context compute_type=ecs)', 
     template.hasOutput('ComputeSubstrate', { Value: 'ecs' });
   });
 
+  test('omits the memory ID from both ECS task definitions', () => {
+    // Given the build and planning task definitions
+    const definitions = Object.values(template.findResources('AWS::ECS::TaskDefinition'));
+    expect(definitions).toHaveLength(2);
+
+    // When ECS starts either agent container
+    for (const definition of definitions) {
+      // Then its environment carries no cross-task memory ID
+      expect(definition.Properties.ContainerDefinitions[0].Environment)
+        .not.toContainEqual(expect.objectContaining({ Name: 'MEMORY_ID' }));
+    }
+  });
+
   test('both ECS task definitions receive the same approval table as AgentCore', () => {
     const approvalId = Object.keys(template.findResources('AWS::DynamoDB::Table'))
       .find(id => id.startsWith('TaskApprovalsTable'));
@@ -1880,7 +1903,7 @@ describe('AgentStack with the Lambda MicroVMs substrate gate (--context compute_
     // The platform GitHub PAT secret, by reference to the real stack secret.
     expect(policies).toContain('secretsmanager:GetSecretValue');
     expect(policies).toContain('GitHubTokenSecret');
-    // AgentCore Memory, so cross-task learning persists on this substrate.
+    // The memory grant stays in place while cross-task memory is off.
     expect(policies).toContain('bedrock-agentcore:CreateEvent');
     // Bedrock, scoped to the shared model list rather than a wildcard.
     expect(policies).toContain('bedrock:InvokeModel');

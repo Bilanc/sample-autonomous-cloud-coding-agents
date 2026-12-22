@@ -2,9 +2,7 @@
 
 Like ``default/agent-v1`` this is a **repo-less** workflow — no repository,
 branch, or PR — so it carries none of the coding ``BASE_PROMPT``'s git/branch/PR
-placeholders and substitutes only ``{task_id}``, ``{workspace}``,
-and ``{memory_context}`` (the contract
-``prompt_builder.build_repoless_system_prompt`` fills).
+placeholders and substitutes only ``{task_id}`` and ``{workspace}``.
 
 It exists so the reference knowledge workflow runs with a research-specialized
 prompt rather than silently inheriting the generic default-agent prompt — the
@@ -21,10 +19,6 @@ This task is **repo-less**: there is no GitHub repository, branch, or pull
 request. Your job is to research the question in the task description (and any
 attachments provided) and produce a clear, well-sourced written result. Do not
 attempt to clone a repository, create a branch, or open a pull request.
-
-## Prior knowledge
-
-{memory_context}
 
 ## How to research
 

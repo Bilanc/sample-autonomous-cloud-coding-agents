@@ -574,7 +574,8 @@ export class AgentStack extends Stack {
       });
     }
 
-    // --- AgentCore Memory (cross-task learning) ---
+    // Keep existing memory and grants intact. Withhold MEMORY_ID from the
+    // orchestrator and runtimes to pause cross-task reads and writes.
     const agentMemory = new AgentMemory(this, 'AgentMemory');
 
     // --- Bedrock Guardrail for prompt injection detection ---
@@ -821,7 +822,6 @@ export class AgentStack extends Stack {
         // uploads its product to ``artifacts/<task_id>/`` in the same bucket.
         ARTIFACTS_BUCKET_NAME: traceArtifactsBucket.bucket.bucketName,
         LOG_GROUP_NAME: applicationLogGroup.logGroupName,
-        MEMORY_ID: agentMemory.memory.memoryId,
         // Session storage: the S3-backed FUSE mount at /mnt/workspace does NOT
         // support flock(). Only caches whose tools never call flock() go there.
         // Everything else stays on local ephemeral disk.
@@ -1315,12 +1315,7 @@ export class AgentStack extends Stack {
         // table through the SessionRole, which lists it above.
         taskNudgesTable: taskNudgesTable.table,
         githubTokenSecret,
-        memoryId: agentMemory.memory.memoryId,
-        // ECS parity: pass the Memory construct (not just its id) so the task
-        // role gets grantReadWrite — MEMORY_ID alone makes the agent ATTEMPT the
-        // write, which fails closed (bedrock-agentcore:CreateEvent AccessDenied)
-        // without this grant. The AgentCore runtime gets the equivalent grant
-        // where it is created above.
+        // Passing the construct keeps the task role's grant without setting MEMORY_ID.
         agentMemory,
         // The task role reads bootstrap manifests; a signed URL delivers its payload.
         payloadBucket: ecsPayloadBucket!.bucket,
@@ -1361,9 +1356,8 @@ export class AgentStack extends Stack {
       agentSessionRole,
       // ADR-021 P2 runtime parity on the MicroVM execution role. Same two props
       // EcsAgentCluster takes, for the same reasons: the PAT is read at startup
-      // before the SessionRole is assumed, and MEMORY_ID (already delivered in
-      // agent_payload) makes the agent ATTEMPT a memory write that fails closed
-      // without the grant. The remaining parity grants (channel OAuth, Bedrock,
+      // before the SessionRole is assumed, and the memory grant stays in place
+      // while cross-task memory is off. The remaining parity grants (channel OAuth, Bedrock,
       // AZ describe) need no stack input and are wired inside the construct.
       githubTokenSecret,
       agentMemory,
@@ -1487,7 +1481,6 @@ export class AgentStack extends Stack {
       deployedComputeTypes: computeTypes,
       runtimeArn: runtime?.agentRuntimeArn,
       githubTokenSecretArn: githubTokenSecret.secretArn,
-      memoryId: agentMemory.memory.memoryId,
       guardrailId: inputGuardrail.guardrailId,
       guardrailVersion: inputGuardrailVersion,
       attachmentsBucket: attachmentsBucket.bucket,

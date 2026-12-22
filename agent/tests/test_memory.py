@@ -10,7 +10,6 @@ from memory import (
     MEMORY_SOURCE_TYPES,
     _validate_actor,
     _validate_repo,
-    write_repo_learnings,
     write_task_episode,
 )
 from sanitization import sanitize_external_content
@@ -126,36 +125,3 @@ class TestWriteTaskEpisode:
         assert result is True
         call_kwargs = mock_client.create_event.call_args[1]
         assert call_kwargs["actorId"] == "user:cog-sub-123"
-
-
-class TestWriteRepoLearnings:
-    @patch("memory._get_client")
-    def test_includes_source_type_in_metadata(self, mock_get_client):
-        mock_client = MagicMock()
-        mock_get_client.return_value = mock_client
-
-        write_repo_learnings("mem-1", "owner/repo", "task-1", "Use Jest for tests")
-
-        call_kwargs = mock_client.create_event.call_args[1]
-        metadata = call_kwargs["metadata"]
-        assert metadata["source_type"] == {"stringValue": "agent_learning"}
-        assert metadata["source_type"]["stringValue"] in MEMORY_SOURCE_TYPES
-        assert metadata["schema_version"] == {"stringValue": "3"}
-
-    @patch("memory._get_client")
-    def test_content_sha256_matches_sanitized_content(self, mock_get_client):
-        mock_client = MagicMock()
-        mock_get_client.return_value = mock_client
-
-        write_repo_learnings("mem-1", "owner/repo", "task-1", "Use Jest for tests")
-
-        call_kwargs = mock_client.create_event.call_args[1]
-        metadata = call_kwargs["metadata"]
-        assert "content_sha256" in metadata
-        hash_value = metadata["content_sha256"]["stringValue"]
-        assert len(hash_value) == 64
-
-        content = call_kwargs["payload"][0]["conversational"]["content"]["text"]
-        sanitized = sanitize_external_content(content)
-        expected = hashlib.sha256(sanitized.encode("utf-8")).hexdigest()
-        assert hash_value == expected

@@ -14,17 +14,15 @@ from config import (
 )
 from post_hooks import DEFAULT_BUILD_COMMAND, DEFAULT_LINT_COMMAND
 from prompts import get_system_prompt
-from sanitization import sanitize_external_content
 from shell import log
 
 if TYPE_CHECKING:
-    from models import HydratedContext, RepoSetup, TaskConfig
+    from models import RepoSetup, TaskConfig
 
 
 def build_system_prompt(
     config: TaskConfig,
     setup: RepoSetup,
-    hydrated_context: HydratedContext | None,
     overrides: str,
 ) -> str:
     """Assemble the workflow's system prompt for a task with a checkout."""
@@ -52,15 +50,6 @@ def build_system_prompt(
     )
     system_prompt = system_prompt.replace("{setup_notes}", setup_notes)
 
-    # Inject memory from the orchestrator when the prompt template requests it.
-    if "{memory_context}" in template:
-        memory_context_text = _render_memory_context(
-            hydrated_context,
-            heading="Repository knowledge",
-            empty="(No previous knowledge available for this repository.)",
-        )
-        system_prompt = system_prompt.replace("{memory_context}", memory_context_text)
-
     # Substitute PR-specific placeholders
     pr_number_val = config.pr_number
     if pr_number_val:
@@ -74,24 +63,19 @@ def build_system_prompt(
 
 def build_repoless_system_prompt(
     config: TaskConfig,
-    hydrated_context: HydratedContext | None,
     overrides: str,
 ) -> str:
     """Assemble the system prompt for a repo-less workflow (#248 Phase 3).
 
     The repo-bound :func:`build_system_prompt` requires a ``RepoSetup`` (branch,
     default_branch, setup notes); a repo-less task has none. This builds the
-    repo-less template (no git/branch/PR placeholders), substituting only
-    task_id/workspace and the rendered memory context, then appends the
-    same Blueprint overrides + channel guidance as the repo-bound path.
+    repo-less template with just the task ID and workspace, then appends
+    the same Blueprint overrides and channel guidance as the repo-bound path.
     """
     workflow_id = (config.resolved_workflow or {}).get("id", REPO_LESS_DEFAULT_WORKFLOW_ID)
     system_prompt = get_system_prompt(workflow_id, repo_less=True)
     system_prompt = system_prompt.replace("{task_id}", config.task_id)
     system_prompt = system_prompt.replace("{workspace}", AGENT_WORKSPACE)
-    system_prompt = system_prompt.replace(
-        "{memory_context}", _render_memory_context(hydrated_context)
-    )
     return _append_task_sections(system_prompt, config, overrides)
 
 
@@ -118,26 +102,6 @@ def _append_task_sections(system_prompt: str, config: TaskConfig, overrides: str
         system_prompt += build_skill_prompt_fragment(config.resolved_assets)
 
     return system_prompt
-
-
-def _render_memory_context(
-    hydrated_context: HydratedContext | None,
-    *,
-    heading: str = "Prior knowledge",
-    empty: str = "(No previous knowledge available.)",
-) -> str:
-    """Render the memory-context block shared by repo-bound and repo-less prompts."""
-    if not (hydrated_context and hydrated_context.memory_context):
-        return empty
-    mc = hydrated_context.memory_context
-    mc_parts: list[str] = []
-    if mc.repo_knowledge:
-        mc_parts.append(f"**{heading}:**")
-        mc_parts.extend(f"- {sanitize_external_content(item)}" for item in mc.repo_knowledge)
-    if mc.past_episodes:
-        mc_parts.append("\n**Past task episodes:**")
-        mc_parts.extend(f"- {sanitize_external_content(item)}" for item in mc.past_episodes)
-    return "\n".join(mc_parts) if mc_parts else empty
 
 
 def _channel_prompt_addendum(config: TaskConfig) -> str:

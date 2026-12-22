@@ -2,7 +2,9 @@
 title: "Memory"
 ---
 
-Agents are stateless by default: each task starts from scratch with no knowledge of what happened before. The memory system fixes this by giving agents access to repository knowledge, past task episodes, and review feedback across sessions. A well-configured `CLAUDE.md` in the repository is often more impactful than any external memory, but external memory fills gaps the repo cannot: execution history, reviewer preferences, operational quirks, and cross-task patterns.
+**Cross-task memory is disabled.** The CDK stack leaves `MEMORY_ID` unset for the orchestrator, AgentCore runtime, and ECS tasks. The orchestrator also omits `memory_id` from task payloads. Tasks with or without a repository skip memory reads, agent writes, and the orchestrator's fallback write.
+
+The stack keeps the AgentCore Memory resource, existing records, and access grants. Deploy the updated stack for the change to take effect. The harness no longer extracts `## Agent notes` from pull request descriptions.
 
 - **Use this doc for:** understanding what memory stores, how it flows through the pipeline, the security threat model, and the tiered implementation plan.
 - **Related docs:** [SECURITY.md](/sample-autonomous-cloud-coding-agents/architecture/security) for prompt injection and memory poisoning mitigations, [EVALUATION.md](/sample-autonomous-cloud-coding-agents/architecture/evaluation) for how memory quality is measured, [ORCHESTRATOR.md](/sample-autonomous-cloud-coding-agents/architecture/orchestrator) for context hydration.
@@ -39,7 +41,7 @@ External memory should provide what the repo cannot tell the agent.
 
 ## Memory lifecycle
 
-Memory flows through four phases in the task pipeline:
+The original design has four phases. The diagram includes the planned feedback loop.
 
 ```mermaid
 flowchart LR
@@ -51,7 +53,7 @@ flowchart LR
 
 ### Phase 1: Load (context hydration)
 
-Before the agent touches code, the orchestrator loads external memory via two parallel `RetrieveMemoryRecordsCommand` calls (semantic + episodic, 5-second timeout). Results are trimmed to a token budget and injected into the agent's system prompt. The budget is 2,000 tokens unless the repository's `RepoConfig` record holds a `memory_token_budget`, which a Blueprint sets with `agent.memoryTokenBudget` (see [Repository onboarding](/sample-autonomous-cloud-coding-agents/architecture/repo-onboarding#platform-defaults)).
+With an explicit memory ID, the orchestrator can load external memory via two parallel `RetrieveMemoryRecordsCommand` calls (semantic + episodic, 5-second timeout). The orchestrator trims results to a token budget. The harness ignores the resulting `memory_context` when building prompts. The budget is 2,000 tokens unless the repository's `RepoConfig` record holds a `memory_token_budget`, which a Blueprint sets with `agent.memoryTokenBudget` (see [Repository onboarding](/sample-autonomous-cloud-coding-agents/architecture/repo-onboarding#platform-defaults)).
 
 | Retrieval | Strategy | Namespace | What it returns |
 |---|---|---|---|
@@ -62,23 +64,15 @@ Before the agent touches code, the orchestrator loads external memory via two pa
 
 ### Phase 2: Work (agent execution)
 
-The agent operates with its loaded context. No additional memory reads are needed for most tasks. For complex tasks, the agent may query memory mid-execution.
+The agent works from the current task, its attachments, and any repository context.
 
 ### Phase 3: Write (task end)
 
-After the PR is opened, the agent writes:
-
-1. **Task episode** - Structured summary: approach, files changed, PR number, difficulties, outcome
-2. **Repo learnings** - New knowledge discovered about the codebase
-3. **Self-feedback** - What context was missing that would have helped (see [EVALUATION.md](/sample-autonomous-cloud-coding-agents/architecture/evaluation))
-
-If the agent crashes before writing memory, the orchestrator writes a minimal episode as fallback (also fail-open).
-
-All writes use `actorId = "owner/repo"` and `sessionId = taskId`. The extraction pipeline places records at the configured namespace paths.
+With an explicit memory ID, the agent can still write a task episode containing the outcome, PR URL, duration, and cost. If the agent did not write an episode, an orchestrator configured with a memory ID can write a minimal one. Neither path extracts repository knowledge from PR descriptions.
 
 ### Phase 4: Feedback loop (async)
 
-Triggered by GitHub webhooks, not by agent execution:
+The proposed feedback loop would use GitHub webhooks.
 
 - **PR review events** - Extract actionable rules via LLM, write to review feedback memory
 - **PR close/merge events** - Record outcome signal (positive/negative) on the task episode
@@ -89,11 +83,11 @@ For the new pull requests that the hourly read of GitHub follows, the merge or c
 
 ### Short-term memory
 
-Session-scoped context (conversation, reasoning, tool results) that is lost when the session ends. Backed by AgentCore Memory within the MicroVM. Anything that must outlive the session is explicitly written to long-term memory.
+The agent can use the conversation and tool results within its current session while cross-task memory is disabled.
 
 ### Long-term memory
 
-Cross-session, durable memory with semantic search. The agent writes after each task; the orchestrator retrieves during context hydration.
+AgentCore Memory retains stored records under its existing retention policy. The deployed task pipeline skips retrieval and storage.
 
 ### Code attribution
 
@@ -101,7 +95,7 @@ The `Task-Id` trailer links each agent commit to its task. Use that ID to look u
 
 ### Review feedback memory
 
-The most novel component and the primary feedback loop between human reviewers and the agent. No shipping coding agent autonomously learns from PR reviews today.
+This component is planned.
 
 **How it works:** A GitHub webhook fires on PR review events. A Lambda fetches the comments, calls Bedrock to extract generalizable rules (not one-off corrections), and writes them to memory namespaced per repository. At task start, these rules are retrieved and injected into the prompt.
 
@@ -120,15 +114,14 @@ Per-user preferences extracted from task descriptions (explicit) and review patt
 
 | Component | Strategy | Namespace | Read | Write |
 |---|---|---|---|---|
-| Repo knowledge | Semantic (`SemanticKnowledge`) | `/{actorId}/knowledge/` | Task start | Task end |
-| Task episodes | Episodic (`TaskEpisodes`) | `/{actorId}/episodes/{sessionId}/` | Task start | Task end |
+| Repo knowledge | Semantic (`SemanticKnowledge`) | `/{actorId}/knowledge/` | Disabled | Removed |
+| Task episodes | Episodic (`TaskEpisodes`) | `/{actorId}/episodes/{sessionId}/` | Disabled | Disabled |
 | Review feedback | Custom (planned) | `/{actorId}/review-rules/` | Task start | PR review webhook |
 | User preferences | User preference (planned) | `users/{username}` | Task start | Extracted from patterns |
-| Self-feedback | Semantic (`SemanticKnowledge`) | `/{actorId}/knowledge/` | Task start | Task end |
 
 Namespace conventions:
 - `{actorId}` and `{sessionId}` are the only valid AgentCore template variables. Templates are set on extraction strategies at resource creation.
-- `actorId = "owner/repo"` for all writes. `sessionId = taskId` for episodic partitioning.
+- The actor ID is `owner/repo` for tasks with a repository and `user:{user_id}` for tasks without one. `sessionId = taskId` for episodic partitioning.
 - Changing namespace templates requires recreating the Memory resource (breaking infrastructure change).
 - Reads use the `namespacePath` field on [`RetrieveMemoryRecords`](https://docs.aws.amazon.com/bedrock-agentcore/latest/APIReference/API_RetrieveMemoryRecords.html) for hierarchical retrieval — episodic records live one level below the parent path so a hierarchical query is required to surface them.
 
@@ -158,7 +151,7 @@ Memory components are validated incrementally. Each tier must demonstrate measur
 | Tier | Components | Status | What it tests |
 |---|---|---|---|
 | 0 | No external memory (baseline) | Complete | Control group: repo-intrinsic context only |
-| 1 | Repo knowledge + task episodes | **Implemented** | Does remembering across tasks improve work over time? |
+| 1 | Repo knowledge + task episodes | **Disabled** | Does remembering across tasks improve work over time? |
 | 2 | Review feedback loop | Planned | Does learning from PR reviews reduce revision cycles? |
 | 3 | User preferences + episodic reflection | Planned | Do per-user prefs and cross-task patterns improve PR quality? |
 | 4 | Structured knowledge graph | Speculative | Only if semantic search proves insufficient for specific query patterns |

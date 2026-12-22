@@ -636,7 +636,7 @@ class TestCloneAndHydrateHandlers:
 
         monkeypatch.setattr(
             "prompt_builder.build_system_prompt",
-            lambda _c, _s, _h, _o: "BUILT-SYSTEM-PROMPT",
+            lambda _c, _s, _o: "BUILT-SYSTEM-PROMPT",
         )
         wf = _workflow(
             [

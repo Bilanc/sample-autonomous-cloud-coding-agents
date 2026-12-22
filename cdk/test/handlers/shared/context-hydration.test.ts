@@ -885,10 +885,17 @@ describe('hydrateContext', () => {
     expect(mockLoadMemoryContext).toHaveBeenCalledWith('mem-test-1', namespace, 'Fix the bug', 4000);
   });
 
-  test('excludes memory_context when memoryId is not provided', async () => {
-    const task = { ...baseTask, task_description: 'Fix the bug' };
+  test.each([
+    { name: 'a repository task', repo: 'org/repo' },
+    { name: 'a task without a repository', repo: undefined },
+  ])('skips memory for $name without a memory ID', async ({ repo }) => {
+    // Given a task in a deployment without cross-task memory
+    const task = { ...baseTask, repo, task_description: 'Fix the bug' };
+
+    // When the orchestrator prepares the task
     const result = await hydrateContext(task as any);
 
+    // Then it never requests prior records or adds them to the context
     expect(result.memory_context).toBeUndefined();
     expect(result.sources).not.toContain('memory');
     expect(mockLoadMemoryContext).not.toHaveBeenCalled();

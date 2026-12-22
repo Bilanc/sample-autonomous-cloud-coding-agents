@@ -6,10 +6,9 @@ from typing import Any
 import pytest
 
 from config import NEEDS_INPUT_MARKER
-from models import HydratedContext, MemoryContext, RepoSetup, TaskConfig
+from models import RepoSetup, TaskConfig
 from prompt_builder import (
     _channel_prompt_addendum,
-    _render_memory_context,
     build_repoless_system_prompt,
     build_system_prompt,
 )
@@ -108,7 +107,7 @@ class TestGetSystemPrompt:
         setup = RepoSetup(repo_dir="/workspace/task", branch="feature/fix", default_branch="main")
 
         # When the workflow and shared rules are combined
-        prompt = build_system_prompt(config, setup, None, "")
+        prompt = build_system_prompt(config, setup, "")
 
         # Then the prompt explains when to ask and how to do so without the tool
         assert (
@@ -133,7 +132,7 @@ class TestGetSystemPrompt:
         setup = RepoSetup(repo_dir="/workspace/task", branch="feature/child", default_branch="main")
 
         # When the agent receives its restack objective
-        prompt = build_system_prompt(config, setup, None, "")
+        prompt = build_system_prompt(config, setup, "")
 
         # Then the prompt calls for both sets of changes on the original PR branch
         assert "Update PR #65 by reconciling the changed predecessor with this PR's work." in prompt
@@ -198,43 +197,6 @@ class TestGetSystemPrompt:
         )
 
 
-class TestMemoryContextRendering:
-    """One heading per kind of memory, one ``- `` line per record, in the order given."""
-
-    _MEMORY = HydratedContext(
-        user_prompt="p",
-        memory_context=MemoryContext(
-            repo_knowledge=["Uses TypeScript", "Tests run with Jest"],
-            past_episodes=["Task t0 completed", "Task t1 failed"],
-        ),
-    )
-    _RECORDS = (
-        "- Uses TypeScript\n- Tests run with Jest\n"
-        "\n**Past task episodes:**\n- Task t0 completed\n- Task t1 failed"
-    )
-
-    def test_repo_less_prompt_block(self):
-        assert _render_memory_context(self._MEMORY) == f"**Prior knowledge:**\n{self._RECORDS}"
-
-    def test_repo_less_prompt_block_without_memory(self):
-        empty = HydratedContext(user_prompt="p", memory_context=MemoryContext())
-        assert _render_memory_context(empty) == "(No previous knowledge available.)"
-        assert _render_memory_context(None) == "(No previous knowledge available.)"
-
-    @pytest.mark.parametrize("workflow_id", sorted(w for w in _PROMPTS if w.startswith("coding/")))
-    def test_coding_prompt_is_independent_of_memory(self, workflow_id):
-        # Given a coding workflow that can receive prior task history
-        config = _config(task_id="t1", pr_number="7", resolved_workflow={"id": workflow_id})
-        setup = RepoSetup(repo_dir="/workspace/t1", branch="b", default_branch="main")
-
-        # When the orchestrator sends both repository knowledge and prior episodes
-        prompt = build_system_prompt(config, setup, self._MEMORY, "")
-
-        # Then Claude receives the same instructions as a fresh task
-        assert prompt == build_system_prompt(config, setup, None, "")
-        assert "### Previous knowledge about this repository" not in prompt
-
-
 class TestBuiltPromptPlaceholders:
     """The builder fills in every ``{placeholder}`` of the template it is given."""
 
@@ -248,11 +210,13 @@ class TestBuiltPromptPlaceholders:
         # Every prompt is built in a clone when the task names a repository; the
         # prompts of the repo-less workflows are also built without a RepoSetup.
         setup = RepoSetup(repo_dir="/workspace/t1", branch="b", default_branch="main")
-        built = [build_system_prompt(config, setup, None, "")]
+        built = [build_system_prompt(config, setup, "")]
         if not workflow_id.startswith("coding/"):
-            built.append(build_repoless_system_prompt(config, None, ""))
+            built.append(build_repoless_system_prompt(config, ""))
         for prompt in built:
             assert re.findall(r"\{[a-z_]+\}", prompt) == []
+            assert "### Previous knowledge about this repository" not in prompt
+            assert "## Prior knowledge" not in prompt
 
 
 class TestBuildAndLintCommands:
@@ -263,7 +227,7 @@ class TestBuildAndLintCommands:
         workflow = {"id": workflow_id, "version": "1.0.0"}
         config = _config(task_id="t1", pr_number="7", resolved_workflow=workflow, **overrides)
         setup = RepoSetup(repo_dir="/workspace/t1", branch="b", notes=list(notes))
-        return build_system_prompt(config, setup, None, "")
+        return build_system_prompt(config, setup, "")
 
     @pytest.mark.parametrize("workflow_id", sorted(w for w in _PROMPTS if w.startswith("coding/")))
     def test_blueprint_commands_replace_the_mise_defaults(self, workflow_id):

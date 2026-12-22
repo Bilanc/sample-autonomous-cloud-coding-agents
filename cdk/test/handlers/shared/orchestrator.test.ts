@@ -30,9 +30,13 @@ jest.mock('@aws-sdk/lib-dynamodb', () => ({
 }));
 jest.mock('@aws-sdk/client-s3', () => ({ S3Client: jest.fn(() => ({ send: jest.fn() })) }));
 
+const mockWriteMinimalEpisode = jest.fn();
+jest.mock('../../../src/handlers/shared/memory', () => ({ writeMinimalEpisode: mockWriteMinimalEpisode }));
+
 const mockLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() };
 jest.mock('../../../src/handlers/shared/logger', () => ({ logger: mockLogger }));
 
+delete process.env.MEMORY_ID;
 process.env.TASK_TABLE_NAME = 'Tasks';
 process.env.TASK_EVENTS_TABLE_NAME = 'TaskEvents';
 process.env.USER_CONCURRENCY_TABLE_NAME = 'Concurrency';
@@ -181,6 +185,23 @@ describe('buildComputeMetadata', () => {
       buildComputeMetadata({ sessionId: 's', strategyType: 'firecracker-v2' } as unknown as SessionHandle),
     ).toThrow(/Unknown strategyType on session handle/);
   });
+});
+
+test.each([
+  { name: 'a repository task', repo: 'org/repo' },
+  { name: 'a task without a repository', repo: undefined },
+])('skips the fallback episode for $name without a memory ID', async ({ repo }) => {
+  // Given a finished task for which the agent wrote no memory
+  mockDdbSend.mockResolvedValueOnce({
+    Item: { task_id: 'TASK001', user_id: 'user-1', repo, status: TaskStatus.COMPLETED, memory_written: false },
+  });
+
+  // When the orchestrator finalizes the task
+  await finalizeTask('TASK001', { attempts: 1, lastStatus: TaskStatus.COMPLETED }, 'user-1');
+
+  // Then it records completion without writing a fallback episode
+  expect((commandsOfType('Put')[0].input.Item as Record<string, unknown>).event_type).toBe('task_completed');
+  expect(mockWriteMinimalEpisode).not.toHaveBeenCalled();
 });
 
 describe('MicroVM terminal finalization', () => {

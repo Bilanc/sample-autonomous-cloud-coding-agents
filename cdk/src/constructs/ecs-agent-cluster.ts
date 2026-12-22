@@ -42,6 +42,19 @@ import { LinearIdentityVault } from './linear-identity-vault';
 import { buildAppId } from './solution-ua-aspect';
 import { ToolGateway } from './tool-gateway';
 
+/**
+ * The pre-push test hooks the ECS build task skips (see SKIP below): the
+ * per-package hooks of this repo's .pre-commit-config.yaml, and the single
+ * `monorepo-tests-pre-push` hook that preceded them.
+ */
+export const PRE_PUSH_TEST_HOOKS: readonly string[] = [
+  'cdk-tests-pre-push',
+  'cli-tests-pre-push',
+  'web-tests-pre-push',
+  'agent-tests-pre-push',
+  'monorepo-tests-pre-push',
+];
+
 export interface EcsAgentClusterProps {
   readonly vpc: ec2.IVpc;
   readonly agentImageAsset: ecr_assets.DockerImageAsset;
@@ -554,7 +567,11 @@ export class EcsAgentCluster extends Construct {
       // succeed WITHOUT --no-verify while KEEPING the pre-push security scan.
       // Propagates to both the platform push (post_hooks.py) and the agent's own
       // git-tool pushes via shell.py::_clean_env (blacklist — passes SKIP through).
-      SKIP: 'monorepo-tests-pre-push',
+      // Every pre-push TEST hook id: the per-package hooks, and the single hook a
+      // target repo (or an older branch of this one) may still define. A test
+      // checks this list against .pre-commit-config.yaml, so a renamed hook cannot
+      // silently fall out of it.
+      SKIP: PRE_PUSH_TEST_HOOKS.join(','),
       // Caller overrides win: the values above are tuned for one monorepo's
       // toolchain, so a deployment with a different build shape replaces them
       // through `taskSizing.extraBuildEnvironment` rather than editing this file.

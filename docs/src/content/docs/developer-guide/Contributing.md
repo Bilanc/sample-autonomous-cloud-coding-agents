@@ -100,7 +100,7 @@ The tools that the gates run are not part of that upgrade. `prek`, `gitleaks`, `
 `mise run install` automatically installs [prek](https://github.com/j178/prek) git hooks. These run on every commit and push:
 
 - **pre-commit** - File-hygiene checks (trailing whitespace, final newline, conflict markers, YAML and JSON syntax), gitleaks on staged changes, and the checks that belong to the files you staged: ESLint and the type check (`tsc --noEmit`) for cdk, cli and web, the agent quality task for Python (it includes `ty check`), shellcheck for shell scripts, the docs sync and `astro check`, the Markdown structure lint, the docs script tests, and the drift checks for API types and shared constants. The coverage contract check runs on every commit.
-- **pre-push** - Security scans (`mise run hooks:pre-push:security`) and tests across all packages (`mise run hooks:pre-push:tests`).
+- **pre-push** - Security scans (`mise run hooks:pre-push:security`) and the tests of each package the push changes (cdk, cli, web, agent). `mise run hooks:pre-push:tests` runs all four.
 
 Each type-check hook runs when a TypeScript file of its package is staged and checks the whole package (`mise //cdk:typecheck`, `mise //cli:typecheck`, `mise //web:typecheck`: about 9, 5 and 2 seconds), because the compiler cannot check one file under the settings of its project.
 

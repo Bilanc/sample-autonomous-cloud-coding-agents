@@ -184,9 +184,38 @@ repos:
         pass_filenames: false
         stages: [pre-push]
 
-      - id: monorepo-tests-pre-push
-        name: package tests (pre-push)
-        entry: bash -lc 'cd "$(git rev-parse --show-toplevel)" && export TMPDIR="${HOME}/.cache/cdk-tmp" && mkdir -p "$TMPDIR" && export MISE_ACTIVATE_AGGRESSIVE=1 && mise run hooks:pre-push:tests'
+      # Package tests, each only when the push changes a file its tests read: the package, the shared contracts,
+      # the files another package's tests read from it, and the root tooling that every package builds with. CI
+      # runs every suite on the PR whatever the push changed. `mise run hooks:pre-push:tests` runs all four.
+      - id: cdk-tests-pre-push
+        name: cdk tests (pre-push)
+        # Half the cores rather than jest's 25% default (package.json, which CI uses, is unchanged).
+        entry: bash -lc 'cd "$(git rev-parse --show-toplevel)" && export TMPDIR="${HOME}/.cache/cdk-tmp" && mkdir -p "$TMPDIR" && export JEST_MAX_WORKERS="${JEST_MAX_WORKERS:-50%}" && export MISE_ACTIVATE_AGGRESSIVE=1 && mise //cdk:test'
         language: system
         pass_filenames: false
+        files: ^(cdk/|contracts/|agent/(Dockerfile|mise\.toml|policies/|workflows/|src/(config|context)\.py)|package\.json$|yarn\.lock$|mise\.toml$|\.yarnrc\.yml$|\.pre-commit-config\.yaml$)
+        stages: [pre-push]
+
+      - id: cli-tests-pre-push
+        name: cli tests (pre-push)
+        entry: bash -lc 'cd "$(git rev-parse --show-toplevel)" && export TMPDIR="${HOME}/.cache/cdk-tmp" && mkdir -p "$TMPDIR" && export MISE_ACTIVATE_AGGRESSIVE=1 && mise //cli:test'
+        language: system
+        pass_filenames: false
+        files: ^(cli/|cdk/src/|contracts/|agent/src/config\.py$|package\.json$|yarn\.lock$|mise\.toml$|\.yarnrc\.yml$|\.pre-commit-config\.yaml$)
+        stages: [pre-push]
+
+      - id: web-tests-pre-push
+        name: web tests (pre-push)
+        entry: bash -lc 'cd "$(git rev-parse --show-toplevel)" && export TMPDIR="${HOME}/.cache/cdk-tmp" && mkdir -p "$TMPDIR" && export MISE_ACTIVATE_AGGRESSIVE=1 && mise //web:test'
+        language: system
+        pass_filenames: false
+        files: ^(web/|contracts/|package\.json$|yarn\.lock$|mise\.toml$|\.yarnrc\.yml$|\.pre-commit-config\.yaml$)
+        stages: [pre-push]
+
+      - id: agent-tests-pre-push
+        name: agent tests (pre-push)
+        entry: bash -lc 'cd "$(git rev-parse --show-toplevel)/agent" && export MISE_ACTIVATE_AGGRESSIVE=1 && mise run test'
+        language: system
+        pass_filenames: false
+        files: ^(agent/|contracts/|mise\.toml$|\.pre-commit-config\.yaml$)
         stages: [pre-push]

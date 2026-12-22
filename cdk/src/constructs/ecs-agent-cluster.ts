@@ -114,10 +114,14 @@ export interface EcsAgentClusterProps {
 
   /**
    * AgentCore Memory for cross-task learning. When provided, the ECS task role
-   * is granted read+write on it. The AgentCore runtime role already gets this
-   * via ``agentMemory.grantReadWrite`` in agent.ts. Without MEMORY_ID, the
-   * harness skips memory reads and writes even with these permissions.
-   * Omitted in isolated construct tests and memory-less deployments.
+   * is granted read+write on it so the agent's memory writes (write_task_episode
+   * → ``bedrock-agentcore:CreateEvent``) succeed on the
+   * ECS substrate. The AgentCore runtime role already gets this via
+   * ``agentMemory.grantReadWrite`` in agent.ts; without the same grant here,
+   * memory writes hit AccessDenied and no-op on ECS (logged, non-fatal —
+   * memory.py treats an AccessDenied as an infra failure), so learning never
+   * persists on an ECS-only deployment. Omitted in isolated construct tests /
+   * memory-less deployments.
    */
   readonly agentMemory?: AgentMemory;
 
@@ -611,9 +615,12 @@ export class EcsAgentCluster extends Construct {
     // artifacts/<other_id>/, traces/, attachments/ on the same bucket).
     // (no props.artifactsBucket grant — intentional; see comment)
 
-    // Grant the task role read+write on the AgentCore Memory, matching the
-    // AgentCore runtime role in agent.ts. The grant stays in place even when
-    // the stack omits MEMORY_ID to disable cross-task learning.
+    // Grant the task role read+write on the AgentCore Memory so the agent's
+    // cross-task learning writes (write_task_episode →
+    // bedrock-agentcore:CreateEvent) succeed on ECS. The AgentCore runtime role
+    // gets this via agentMemory.grantReadWrite(runtime) in agent.ts; without the
+    // same grant here the writes hit AccessDenied and no-op on the ECS substrate
+    // (logged, non-fatal), so learning never persists on an ECS-only deployment.
     if (props.agentMemory) {
       props.agentMemory.grantReadWrite(taskRole);
     }

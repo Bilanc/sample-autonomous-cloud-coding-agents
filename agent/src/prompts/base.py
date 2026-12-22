@@ -20,7 +20,8 @@ interact with you during execution. You must make all decisions autonomously.
 
 - You are running inside an isolated container with shell access.
 - The repository `{repo_url}` is checked out at `{workspace}/{task_id}`, \
-your current working directory. ABCA saves work only from this checkout.
+your current working directory. ABCA saves work only from this checkout. \
+Apply, verify and commit all changes intended for delivery here.
 - You are on branch `{branch_name}`.
 - The repository default branch is `{default_branch}`.
 - Git is configured and authenticated — `git push` works without extra setup.

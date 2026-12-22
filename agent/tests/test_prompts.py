@@ -158,7 +158,10 @@ class TestGetSystemPrompt:
 
             # Then the prompt names the saved checkout without forbidding a second clone
             assert "`{workspace}/{task_id}`" in prompt
-            assert "ABCA saves work only from this checkout" in prompt
+            assert (
+                "ABCA saves work only from this checkout. "
+                "Apply, verify and commit all changes intended for delivery here."
+            ) in prompt
             assert "do NOT run `git clone`" not in prompt
             assert "## Environment" in prompt, f"Missing Environment in {workflow_id}"
             has_rules = "## Rules" in prompt or "## Rules override" in prompt

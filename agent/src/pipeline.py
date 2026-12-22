@@ -1137,7 +1137,14 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                 os.environ["PROMPT_VERSION"] = prompt_version
 
             # ── Early ACK ────────────────────────────────────────────────────
-            # Acknowledge pickup before repository setup, which can take minutes.
+            # Acknowledge the task is picked up BEFORE the (potentially long)
+            # setup_repo(). On a large repo this can take minutes. Posting the
+            # 👀 only *after* it left the issue looking dead for the whole phase
+            # (observed in practice as no reaction, comment, or state change for
+            # 30+ min). None of these calls needs the cloned repo — they act on
+            # the channel issue via its API token + issue id from channel
+            # metadata — so they belong before the clone.
+            #
             # Resolve the per-channel access token from Secrets Manager first
             # (react_task_started/comment_task_started read the env var it sets).
             # configure_channel_mcp DOES need setup.repo_dir, so it stays below.
@@ -1176,11 +1183,22 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
             # Move the Jira card To Do → In Progress so the board reflects that
             # work has started (issue #572). No-op for non-Jira tasks.
             # Best-effort; failures are logged and never block the pipeline.
+            # Part of the Early-ACK block (moved before setup_repo with the 👀
+            # and start comment) so board state updates immediately, not after
+            # repository setup.
             transition_task_started(
                 config.channel_source,
                 config.channel_metadata,
             )
 
+            # Setup repo (deterministic pre-hooks). A setup failure
+            # raises here; it needs no local handler —
+            # the outer ``except Exception`` at the bottom of this ``try`` writes
+            # the task FAILED, swaps the 👀 (posted above) to ❌, and posts the
+            # failure comment. Before the Early-ACK move the 👀 didn't exist yet
+            # at this point, so a setup failure left the issue silently stuck
+            # with no visible signal; posting the 👀 earlier is what makes the
+            # outer handler's ❌-swap actually visible for setup failures.
             with task_span("task.repo_setup"):
                 setup = setup_repo(config, progress=progress)
             progress.write_agent_milestone("repo_setup_complete", f"branch={setup.branch}")
@@ -1422,6 +1440,8 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
                 progress.write_agent_milestone("pr_created", pr_url)
                 transition_pr_opened(config.channel_source, config.channel_metadata)
 
+            # Overall status: do not infer success from a PR when the SDK never
+            # emitted ResultMessage (agent_status=unknown) — that masks protocol gaps.
             overall_status, result_error = _resolve_overall_task_status(agent_result, pr_url=pr_url)
             # Delivery gate: a create-strategy new-work task that
             # reported success but opened no PR AND landed no commit shipped

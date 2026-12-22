@@ -168,7 +168,10 @@ class TaskConfig(BaseModel):
     dry_run: bool = False
     max_budget_usd: float | None = None
     system_prompt_overrides: str = ""
-    # Repository commands are provided to the agent for verification.
+    # Per-repo build/lint verification commands. When set (from the blueprint,
+    # via the payload), the agent sees these instead of the hardcoded
+    # ``mise run build`` / ``mise run lint``.
+    # Empty → default to mise. Set for non-mise repos (e.g. ``npm run build``).
     build_command: str = ""
     lint_command: str = ""
     # The pinned workflow this task runs ({"id", "version"}), resolved at the

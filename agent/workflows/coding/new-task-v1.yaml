@@ -1,6 +1,6 @@
 # The migrated `new_task` task type: implement a GitHub issue or free-text task
-# and open a pull request. This workflow is selected explicitly via
-# workflow_ref (or the new_task → coding/new-task-v1
+# and open a pull request. This is the heavyweight coding path — clone,
+# open-PR — selected explicitly via workflow_ref (or the new_task → coding/new-task-v1
 # caller migration mapping), never reached by the resolution fallback.
 #
 # See docs/design/WORKFLOWS.md §"Example: shipped coding workflow (new_task)".

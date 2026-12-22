@@ -8,7 +8,7 @@ Placeholders replaced at runtime by entrypoint.py:
   {default_branch}    — Repository default branch (e.g. main, master)
   {build_command}     — Build command of the repository (the Blueprint's, else mise run build)
   {lint_command}      — Lint command of the repository (the Blueprint's, else mise run lint)
-  {setup_notes}       — Results of repository setup
+  {setup_notes}       — Results of mise install
   {workflow}          — Task-specific objective and constraints (injected by __init__.py)
 """
 

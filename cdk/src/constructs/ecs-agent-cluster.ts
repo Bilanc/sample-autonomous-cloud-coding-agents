@@ -405,7 +405,8 @@ export class EcsAgentCluster extends Construct {
       this.node.tryGetContext('sdkUaAppId') as string | undefined,
     );
 
-    // Both task definitions share their image, logging and base environment.
+    // The container spec shared by both task defs — image, logging, and
+    // base environment are identical. Each task def adds its own overrides.
     // Resolved once, above baseEnvironment: the env vars below and the IAM grants
     // further down must name the SAME geography, so they read one value.
     const bedrockGeoRegion = resolveBedrockGeoRegion(this.node);
@@ -526,8 +527,12 @@ export class EcsAgentCluster extends Construct {
       // top of the resident coding agent — not any single package. At 120 GB
       // (Fargate's max at 16 vCPU) there is no more RAM to add, so the remedy is to
       // cut peak parallelism. MISE_JOBS=1 runs the packages SEQUENTIALLY → peak ≈
-      // max(single package) instead of sum(all packages) when the agent builds.
-      // The worker count within each package stays the same.
+      // max(single package) instead of sum(all packages), while still building
+      // every package.
+      // Within-package parallelism (JEST_MAX_WORKERS=4, pytest) is untouched, so a
+      // single package still uses the box's cores. Cost is wall-clock (~serial
+      // sum, still minutes). Only affects `mise run <task>`; the
+      // agent's direct `uv run pytest` calls are unaffected.
       MISE_JOBS: '1',
       // Skip the target repo's pre-push TEST hook inside the agent container.
       // `mise run install` installs prek git hooks, incl. a pre-push hook that

@@ -163,6 +163,9 @@ export interface BlueprintProps {
 
     /**
      * Build command shown to the agent, defaulting to ``mise run build``.
+     *
+     * Set this for repos that do NOT use mise (e.g. ``'npm run build'``,
+     * ``'gradle build'``, ``'make'``).
      */
     readonly buildCommand?: string;
 

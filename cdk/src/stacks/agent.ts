@@ -574,8 +574,8 @@ export class AgentStack extends Stack {
       });
     }
 
-    // Keep existing memory and grants intact. Withhold MEMORY_ID from the
-    // orchestrator and runtimes to pause cross-task reads and writes.
+    // Provision the memory store and grant access. Leave cross-task memory
+    // disabled by omitting MEMORY_ID from the orchestrator and runtimes.
     const agentMemory = new AgentMemory(this, 'AgentMemory');
 
     // --- Bedrock Guardrail for prompt injection detection ---

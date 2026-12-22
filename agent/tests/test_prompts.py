@@ -146,13 +146,23 @@ class TestGetSystemPrompt:
         assert "Do not open a new PR." in prompt
 
     def test_all_workflows_contain_shared_base_sections(self):
+        # Given each coding workflow that uses the shared checkout
         for workflow_id in (
             "coding/new-task-v1",
             "coding/pr-iteration-v1",
             "coding/pr-review-v1",
             "coding/restack-v1",
         ):
+            # When the agent receives the workflow instructions
             prompt = get_system_prompt(workflow_id)
+
+            # Then the prompt names the saved checkout without forbidding a second clone
+            assert "`{workspace}/{task_id}`" in prompt
+            assert (
+                "ABCA saves work only from this checkout. "
+                "Apply, verify and commit all changes intended for delivery here."
+            ) in prompt
+            assert "do NOT run `git clone`" not in prompt
             assert "## Environment" in prompt, f"Missing Environment in {workflow_id}"
             has_rules = "## Rules" in prompt or "## Rules override" in prompt
             assert has_rules, f"Missing Rules in {workflow_id}"

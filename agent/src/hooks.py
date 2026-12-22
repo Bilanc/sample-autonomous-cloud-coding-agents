@@ -275,178 +275,6 @@ def _allow_response(reason: str = "permitted") -> dict:
     }
 
 
-# Workspace-integrity guard. The repo is ALREADY cloned and checked out at the
-# agent's cwd (``repo_dir``); the platform tracks that dir for
-# commit/branch/PR/push. In practice the agent sometimes ran its OWN
-# ``gh repo clone``/``git clone`` of the SAME repo into a sibling dir
-# (``/workspace/<repo-name>``) and did all its work there, leaving repo_dir empty
-# → the platform saw no commits (delivery gate: ``deliverable=lost``) and, for a
-# stacked child, the successor had no branch to stack on. The industry norm is a
-# filesystem sandbox that makes a divergent clone impossible; lacking that (raw
-# Bash + bypassPermissions + open GitHub egress), a harness-enforced deny of the
-# re-clone is the closest robust analog — and Claude Code hook denies fire even
-# under bypassPermissions and survive prompt-injection. We match ONLY a re-clone
-# of the TASK's OWN repo (not legitimate dependency/submodule clones), keyed off
-# the ``owner/repo`` slug in any of the URL forms gh/git accept.
-#
-# The clone verb must appear as an actual COMMAND — at the start of the string or
-# right after a shell separator (``&&``, ``||``, ``|``, ``;``, newline, ``(``) —
-# NOT as text buried inside a quoted argument. Without that anchoring, a
-# ``gh pr create --body "…do not run gh repo clone…"`` was wrongly blocked because
-# the phrase appeared inside the PR body. Anchoring to command position (and, in
-# ``_is_self_reclone``, truncating at the first argument that carries free text)
-# removes that false positive while still catching every real re-clone.
-_CLONE_CMD_RE = re.compile(
-    r"(?:^|[;&|\n(]|&&|\|\|)\s*(?:gh\s+repo\s+clone|git\s+(?:-C\s+\S+\s+)?clone)\b",
-    re.IGNORECASE,
-)
-
-# Arguments after which the rest of the command is free-form TEXT (a PR/issue/
-# commit body or title), where a mention of "gh repo clone" is prose, not a
-# command. Used to ignore text that merely QUOTES a clone command.
-#
-# NOTE ``-b`` is deliberately here (``gh pr create -b`` is ``--body``) AND is
-# ``git clone``'s own ``--branch`` short form. So this list can only be applied
-# to the text FOLLOWING a clone verb, never to the text preceding it: truncating
-# the command at the first match before looking for the verb let
-# ``git clone -b main <own repo>`` through entirely, because the truncation cut
-# the command off ahead of the verb it was meant to find.
-# Shell separators that start a fresh command. Splitting on these means a
-# free-text argument can only swallow the rest of ITS OWN segment, so a clone
-# chained after an unrelated ``-m`` is still seen.
-#
-# A bare newline is deliberately NOT a separator here. A multi-line ``--body`` /
-# ``-m`` value is the normal way an agent writes a PR or commit body, and its
-# quoted text routinely contains a clone command as documentation. Splitting on
-# ``\n`` put that quoted line in its own segment with no preceding free-text
-# flag, so the guard blocked a legitimate ``gh pr create`` — the exact
-# false-positive the free-text list exists to prevent. A line break that ENDS a
-# command does separate: see ``_command_lines``.
-# A backslash at end-of-line continues the SAME command onto the next line.
-_LINE_CONTINUATION_RE = re.compile(r"\\[ \t]*\r?\n[ \t]*")
-
-_SHELL_SEPARATOR_RE = re.compile(r"(?:&&|\|\||[;&|])")
-
-# The operator of a here-document and its word: ``<<EOF``, ``<<-'EOF'``.
-_HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1")
-
-# What one line holds that opens no string: taken out of the line, a quote that
-# is left opens a string that goes on in the next line.
-_CLOSED_TEXT_RE = re.compile(
-    r"""
-    \\.                    # an escaped character
-    | (?<!\S)\#.*          # a comment, to the end of the line
-    | '[^']*'              # a string in single quotes
-    | "(?:[^"\\]|\\.)*"    # a string in double quotes
-    """,
-    re.VERBOSE,
-)
-
-_FREE_TEXT_ARG_RE = re.compile(
-    r"(?:^|\s)(?:-m|--message|--body|--body-file|-b|--title|-t|-F|--field|--raw-field)\b",
-    re.IGNORECASE,
-)
-
-
-def _repo_slug_variants(repo_url: str) -> list[str]:
-    """Return the ``owner/repo`` slug forms a clone command could name.
-
-    ``config.repo_url`` is the canonical ``owner/repo``. A clone command may
-    reference it as ``owner/repo``, ``https://github.com/owner/repo(.git)``, or
-    ``git@github.com:owner/repo(.git)`` — all normalize to the same slug, so we
-    just need the bare ``owner/repo`` (with and without ``.git``) to substring-
-    match against the command text after normalization."""
-    slug = (repo_url or "").strip().removesuffix(".git").strip("/").lower()
-    if not slug:
-        return []
-    return [slug, f"{slug}.git"]
-
-
-def _command_lines(command: str) -> list[str]:
-    """Split *command* at the line breaks that end a command.
-
-    A line break inside quotes belongs to the string (a ``--body`` or ``-m``
-    value written over several lines). The lines below ``<<EOF``, up to and with
-    the line that is ``EOF``, belong to the command that reads them, whatever
-    quotes they hold; an operator whose word is no line further down begins no
-    such text (a shift in an arithmetic expression, ``<<`` in a quoted body).
-    """
-    lines = command.split("\n")
-    last = {line.strip(): number for number, line in enumerate(lines)}
-    commands: list[list[str]] = []
-    quote = ""  # the quote of a string that the lines so far leave open
-    word = None  # the word that ends the here-document the line stands in
-    for number, line in enumerate(lines):
-        if quote or word is not None:
-            commands[-1].append(line)
-        else:
-            commands.append([line])
-        if word is not None:
-            if line.strip() == word:
-                word = None
-            continue
-        # Also in a line that stands inside a string: ``"$(cat <<'EOF'``.
-        operator = _HEREDOC_RE.search(line)
-        if operator and last.get(operator[2], -1) > number:
-            word = operator[2]
-        # With the quote of an open string in front, the line closes it or not.
-        opener = re.search("['\"]", _CLOSED_TEXT_RE.sub("", quote + line))
-        quote = opener[0] if opener else ""
-    return ["\n".join(one) for one in commands]
-
-
-def _is_self_reclone(command: str, repo_url: str) -> bool:
-    """True when *command* clones the task's OWN repo (any URL form).
-
-    Deliberately narrow on two axes so legitimate commands pass:
-      * the clone verb must be in COMMAND position (start / after a shell
-        separator), not inside a quoted argument — see ``_CLONE_CMD_RE``; and
-      * the scan stops at the first free-text argument (``--body``/``-m``/…), so a
-        PR/commit body that merely QUOTES "gh repo clone" is not treated as a
-        clone; and
-      * a clone of a DIFFERENT repo (dependency, fixture, example) is allowed —
-        only a re-clone of the TASK repo threatens the workspace invariant."""
-    if not command or not repo_url:
-        return False
-    # Check each shell segment on its own. A free-text argument only swallows the
-    # REST OF ITS OWN segment, so `git commit -m wip && gh repo clone <own repo>`
-    # must still be caught: the `-m` belongs to the commit, not to the clone.
-    #
-    # Within a segment, find the clone verb FIRST and only then ask whether it
-    # sits inside free text. Truncating at the first free-text flag *before*
-    # searching is what let `git clone -b main <own repo>` through: `-b` is both
-    # gh's `--body` and git clone's `--branch`, so the cut landed ahead of the
-    # very verb it was meant to find.
-    variants = _repo_slug_variants(repo_url)
-    if not variants:
-        return False
-    # Join backslash-continuations first: ``git clone \`` + newline + url is ONE
-    # command, and leaving the break in place separated the verb from the repo so
-    # the slug was never found in the verb's segment — a wrapped self re-clone
-    # walked straight through.
-    normalized = _LINE_CONTINUATION_RE.sub(" ", command)
-    # A line break that ends a command separates like ``;``: the ``-b`` of a
-    # ``git checkout -b`` on the line above does not make a clone prose.
-    normalized = ";".join(_command_lines(normalized))
-    for segment in _SHELL_SEPARATOR_RE.split(normalized):
-        clone = _CLONE_CMD_RE.search(segment)
-        if clone is None:
-            continue
-        free_text = _FREE_TEXT_ARG_RE.search(segment)
-        if free_text is not None and free_text.start() < clone.start():
-            # The verb appears inside a --body/-m/--title value: prose, not a run.
-            continue
-        # The repo of a real clone always follows its verb. Normalize the URL
-        # punctuation to the bare slug space so `.../owner/repo.git` and
-        # `git@github.com:owner/repo` both reduce to text carrying `owner/repo`.
-        haystack = segment[clone.start() :].lower().replace("git@github.com:", "github.com/")
-        # The slug has to stand alone: `owner/repo-docs` and `bigowner/repo`
-        # are other repositories.
-        if any(re.search(rf"(?<![\w.-]){re.escape(v)}(?![\w.-])", haystack) for v in variants):
-            return True
-    return False
-
-
 # What the screening of tool output puts in place of what it hides from the
 # model: ``[REDACTED-<LABEL>]`` from the scanner, and the two fail-closed texts.
 _REDACTION_MARKER_RE = re.compile(
@@ -530,7 +358,6 @@ async def pre_tool_use_hook(
     user_id: str | None = None,
     progress: Any = None,
     task_state_module: Any = None,
-    repo_url: str | None = None,
 ) -> dict:
     """PreToolUse hook: three-outcome Cedar policy enforcement.
 
@@ -579,32 +406,10 @@ async def pre_tool_use_hook(
         log("WARN", f"PreToolUse hook received non-dict tool_input — denying {tool_name}")
         return _deny_response("tool input is not an object")
 
-    # Block a Bash re-clone of the task's OWN repo before Cedar eval. The repo is
-    # already checked out at the agent's cwd; a self-reclone into a sibling dir
-    # strands the work off the platform-tracked branch (the delivery gate then
-    # fails it as ``deliverable=lost``). Deny it here with a redirect so the agent
-    # works in place instead. Scoped to the task repo only (dependency/fixture
-    # clones pass). Fires even under bypassPermissions.
-    if tool_name == "Bash" and repo_url:
-        command = tool_input.get("command", "")
-        if isinstance(command, str) and _is_self_reclone(command, repo_url):
-            reason = (
-                f"The repository '{repo_url}' is ALREADY cloned and checked out in "
-                "your working directory — do NOT clone it again or work in another "
-                "directory. Your commits must land in the current working directory "
-                "so the platform can open the pull request on the correct branch. "
-                "Remove the clone command and work in place (edit, commit, and push "
-                "from where you already are)."
-            )
-            log("POLICY", f"DENIED self-reclone of {repo_url}: {_screened(command)[:160]}")
-            if trajectory:
-                trajectory.write_policy_decision("Bash", False, "self_reclone_blocked", 0)
-            return _deny_response(reason)
-
     # A redaction marker that a Write or an Edit would add to a file takes the
     # place of the value that the screening hid from the model, in the repository
-    # and in the pull request. Refused before the policy is asked, like the
-    # re-clone above, and under bypassPermissions as well.
+    # and in the pull request. Refuse it before policy evaluation, even under
+    # bypassPermissions.
     denial = _redaction_marker_denial(tool_name, tool_input, hook_input.get("cwd"), trajectory)
     if denial:
         return denial
@@ -1981,7 +1786,6 @@ def build_hook_matchers(
     task_id: str = "",
     progress: Any = None,
     user_id: str = "",
-    repo_url: str = "",
 ) -> dict:
     """Build hook matchers dict for ClaudeAgentOptions.
 
@@ -2036,7 +1840,6 @@ def build_hook_matchers(
                 task_id=task_id or None,
                 user_id=user_id or None,
                 progress=progress,
-                repo_url=repo_url or None,
             )
             if result.get("hookSpecificOutput", {}).get("permissionDecision") == "allow":
                 if lifecycle:

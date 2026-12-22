@@ -16,7 +16,6 @@ import pytest
 import hooks
 from hooks import (
     _denial_between_turns_hook,
-    _is_self_reclone,
     build_hook_matchers,
     detect_egress_denial,
     last_blocker_reason,
@@ -188,290 +187,6 @@ class TestPreToolUseHook:
             "tool input is not an object"
             in (result["hookSpecificOutput"]["permissionDecisionReason"])
         )
-
-
-class TestSelfRecloneGuard:
-    """Lost-deliverable defense, layer 1: block a Bash re-clone of the task's
-    OWN repo (the agent
-    sometimes cloned into a sibling dir and stranded its work off the tracked
-    branch). Scoped to the task repo — dependency/fixture clones must pass."""
-
-    def test_matches_gh_repo_clone_bare_slug(self):
-        assert _is_self_reclone("cd /workspace && gh repo clone owner/repo", "owner/repo")
-
-    def test_matches_git_clone_https_url(self):
-        assert _is_self_reclone("git clone https://github.com/owner/repo.git /tmp/x", "owner/repo")
-
-    def test_matches_git_clone_scp_form(self):
-        assert _is_self_reclone("git clone git@github.com:owner/repo.git", "owner/repo")
-
-    def test_matches_git_dash_c_clone(self):
-        assert _is_self_reclone("git -C /workspace clone owner/repo", "owner/repo")
-
-    def test_case_insensitive_and_dotgit_config(self):
-        # config.repo_url may carry a trailing .git or mixed case.
-        assert _is_self_reclone("gh repo clone Owner/Repo", "owner/repo.git")
-
-    def test_ignores_clone_of_a_different_repo(self):
-        # A dependency/fixture clone is legitimate and must NOT be blocked.
-        assert not _is_self_reclone("git clone https://github.com/other/dep.git", "owner/repo")
-
-    def test_ignores_a_repo_whose_name_only_contains_the_task_repo(self):
-        # A sibling repository is a different repository: the slug has to match
-        # as a whole name, not as a piece of a longer owner or repository name.
-        assert not _is_self_reclone(
-            "git clone https://github.com/owner/repo-docs.git /tmp/docs", "owner/repo"
-        )
-        assert not _is_self_reclone("gh repo clone owner/repo-docs", "owner/repo")
-        assert not _is_self_reclone("gh repo clone bigowner/repo", "owner/repo")
-        assert not _is_self_reclone(
-            "git clone https://github.com/owner/repo.github.io", "owner/repo"
-        )
-        assert not _is_self_reclone("git clone git@github.com:owner/repo_v2.git", "owner/repo")
-        # The task repository itself is still caught where its name ends at a
-        # quote or a slash.
-        assert _is_self_reclone('gh repo clone "owner/repo"', "owner/repo")
-        assert _is_self_reclone("git clone https://github.com/owner/repo/ /tmp/x", "owner/repo")
-
-    def test_ignores_non_clone_git_command(self):
-        assert not _is_self_reclone("git status && git commit -am wip", "owner/repo")
-
-    def test_ignores_mention_of_repo_without_clone_verb(self):
-        # Naming the repo in a non-clone command (e.g. a gh pr create) is fine.
-        assert not _is_self_reclone("gh pr create --repo owner/repo --title x", "owner/repo")
-
-    def test_no_repo_url_is_noop(self):
-        assert not _is_self_reclone("gh repo clone owner/repo", "")
-
-    def test_ignores_clone_phrase_inside_pr_body(self):
-        # Observed false positive: the clone command quoted inside a --body value
-        # is PROSE, not an executed clone. Must NOT be blocked.
-        cmd = (
-            'gh pr create --repo owner/repo --base main --title "add marker" '
-            '--body "I deliberately did NOT run gh repo clone owner/repo; I worked in place."'
-        )
-        assert not _is_self_reclone(cmd, "owner/repo")
-
-    def test_ignores_clone_phrase_in_body_file_and_commit_message(self):
-        assert not _is_self_reclone(
-            "gh pr create --repo owner/repo --body-file /tmp/b.md", "owner/repo"
-        )
-        assert not _is_self_reclone(
-            'git commit -m "note: do not gh repo clone owner/repo again"', "owner/repo"
-        )
-
-    def test_still_blocks_clone_before_a_body_arg(self):
-        # A REAL clone chained before a body-carrying command must still be caught
-        # (the free-text truncation only drops what's AFTER the first body arg).
-        cmd = 'gh repo clone owner/repo && gh pr create --repo owner/repo --body "x"'
-        assert _is_self_reclone(cmd, "owner/repo")
-
-    def test_blocks_clone_using_the_branch_short_flag(self):
-        # ``-b`` is git clone's own ``--branch`` short form AND gh's ``--body``.
-        # The guard used to cut the command at the first free-text flag BEFORE
-        # looking for the clone verb, so this ordinary command slipped through
-        # entirely — reopening the stranded-work failure the guard exists to stop.
-        assert _is_self_reclone(
-            "git clone -b main https://github.com/owner/repo /w/repo", "owner/repo"
-        )
-        assert _is_self_reclone("gh repo clone -b main owner/repo", "owner/repo")
-        assert _is_self_reclone(
-            "git clone -b feature/x git@github.com:owner/repo.git /w/repo", "owner/repo"
-        )
-        assert _is_self_reclone(
-            "cd /tmp && git clone -b main --depth 1 https://github.com/owner/repo x",
-            "owner/repo",
-        )
-
-    def test_blocks_clone_chained_after_an_unrelated_message_flag(self):
-        # The ``-m`` belongs to the commit, not to the clone that follows it. A
-        # free-text argument must only swallow the rest of ITS OWN shell segment.
-        assert _is_self_reclone(
-            "git commit -m wip && gh repo clone owner/repo /w/repo", "owner/repo"
-        )
-
-    def test_blocks_a_clone_on_its_own_line_after_a_line_with_a_text_flag(self):
-        # A line break ends a command as ``&&`` does. The ``-b`` and the ``-m``
-        # belong to the command on the line above, not to the clone.
-        assert _is_self_reclone(
-            "cd /workspace\ngit checkout -b fix/foo\ngh repo clone owner/repo repo2", "owner/repo"
-        )
-        assert _is_self_reclone(
-            'git commit -m "wip"\ngit clone https://github.com/owner/repo x', "owner/repo"
-        )
-        clone = "gh repo clone owner/repo x"
-        for command in (
-            f"git commit -m 'wip'\n{clone}",
-            # below a body that itself runs over several lines
-            f'gh pr comment 7 --body "first line\nsecond line"\n{clone}',
-            # an apostrophe in a comment opens no string that ends in the last line
-            f"# don't lose the branch\ngit checkout -b fix/foo\n{clone}\necho 'done'",
-            # below a here-document: in a string, and with an indented last line
-            f'git commit -m "$(cat <<\'EOF\'\nfor a 5" disk\nEOF\n)"\n{clone}',
-            f"cat > setup.sh <<-EOF\n\tpython -m venv .venv\n\tEOF\n{clone}",
-            # in a here-document that a shell reads, as before
-            f"bash <<'EOF'\nset -e\n{clone}\nEOF",
-            # below the two characters of the operator where they begin no text
-            f"echo $((1 << 4))\ngit checkout -b fix/foo\n{clone}",
-            f"cat > a.txt <<EOF\ntext\nEOF\ngit commit -m 'it began with <<EOF'\n{clone}",
-            # below a body in single quotes that runs over two lines
-            f"git commit -m 'first line\nsecond line'\n{clone}",
-            # below a here-document whose text holds an apostrophe
-            f"cat > notes.txt <<EOF\ndon't forget\nEOF\ngit checkout -b fix/foo\n{clone}",
-        ):
-            assert _is_self_reclone(command, "owner/repo"), command
-
-    def test_a_line_of_text_that_reads_like_a_clone_is_no_command(self):
-        # The counterpart: a line break inside quotes ends no command, and the
-        # lines of a here-document belong to the command that reads them,
-        # whatever quotes they hold.
-        clone = "git clone https://github.com/owner/repo"
-        for command in (
-            # an escaped double quote in the first line of the body, and in a later one
-            f'gh pr create --title "docs" --body "for a 5\\" disk\n{clone}\ndone"',
-            f'gh pr create --title "docs" --body "first\nfor a 5\\" disk\n{clone}\ndone"',
-            # a single quote written as '\'' inside a body in single quotes
-            f"git commit -m 'it'\\''s documented\n{clone}'",
-            # a second string that begins in the line where the first one ends
-            f'git commit -m "docs:\nsetup" -m "see\n{clone}"',
-            # a body that holds the two characters of the here-document operator
-            f'gh pr create --title "docs" --body "first\nx << 2\n{clone}"',
-            # a here-document: read as a body, in a string, with an indented end
-            f"gh pr create --title docs --body-file - <<'EOF'\n## Setup\n{clone}\nEOF",
-            f'git commit -m "$(cat <<\'EOF\'\nfor a 5" disk\n{clone}\nEOF\n)"',
-            f"gh pr create --title docs --body-file - <<-EOF\n\t{clone}\n\tEOF\ngit status",
-            # a blank before the word, and a text that names the word
-            f"gh pr create --title docs --body-file - << 'EOF'\n## Setup\n{clone}\nEOF",
-            f"gh pr create --title docs --body-file - <<'EOF'\nthe EOF line ends it\n{clone}\nEOF",
-            # the task repository named by the line below a clone of another one
-            "git clone https://github.com/other/dep.git\ngh pr view 7 --repo owner/repo",
-        ):
-            assert not _is_self_reclone(command, "owner/repo"), command
-
-    def test_still_ignores_prose_after_a_body_flag_in_the_same_segment(self):
-        # The counterpart: within one segment, a verb appearing after the body
-        # value opens is prose. These must stay allowed.
-        assert not _is_self_reclone(
-            'gh pr create --body "do not run gh repo clone owner/repo"', "owner/repo"
-        )
-        assert not _is_self_reclone(
-            "gh issue comment -m 'see gh repo clone owner/repo for context'", "owner/repo"
-        )
-
-    def test_blocks_a_clone_wrapped_across_lines_with_a_backslash(self):
-        """A trailing backslash continues the SAME command onto the next line.
-
-        Splitting on a bare newline separated the verb from the repo, so the slug
-        was never found in the verb's segment and a wrapped self re-clone walked
-        through — including the ``-b`` form this guard was hardened to catch."""
-        assert _is_self_reclone(
-            "git clone \\\n  https://github.com/owner/repo /w/repo", "owner/repo"
-        )
-        assert _is_self_reclone(
-            "git clone -b main \\\n  https://github.com/owner/repo /w/repo", "owner/repo"
-        )
-        assert _is_self_reclone(
-            "git clone --depth 1 \\\n  https://github.com/owner/repo x", "owner/repo"
-        )
-        # The continuation can split the VERB itself, not just its arguments —
-        # this is the case that needs the joining, since no amount of segment
-        # handling reunites ``git`` with ``clone`` across the break.
-        assert _is_self_reclone("git \\\n  clone https://github.com/owner/repo x", "owner/repo")
-
-    def test_ignores_a_clone_quoted_inside_a_MULTI_LINE_body(self):
-        """A multi-line --body/-m value is the normal way an agent writes a PR body.
-
-        Its quoted text routinely documents a clone command. Treating a bare
-        newline as a command separator put that line in its own segment with no
-        preceding free-text flag, so a legitimate ``gh pr create`` was denied."""
-        body = "## Setup\ngit clone https://github.com/owner/repo\ncd repo\nmise run setup"
-        assert not _is_self_reclone(
-            f'gh pr create --title "docs: onboarding" --body "{body}"',
-            "owner/repo",
-        )
-        assert not _is_self_reclone(
-            'git commit -m "steps:\n  git clone https://github.com/owner/repo"',
-            "owner/repo",
-        )
-
-    def test_requires_command_position_not_substring(self):
-        # The verb must be in command position (start / after a separator), not an
-        # arbitrary substring like a path or flag value.
-        assert _is_self_reclone("echo hi; gh repo clone owner/repo", "owner/repo")
-        assert not _is_self_reclone("ls /tmp/gh-repo-clone-notes/owner/repo", "owner/repo")
-
-    def test_hook_denies_self_reclone_with_redirect(self):
-        engine = PolicyEngine(task_type="new_task", repo="owner/repo")
-        hook_input = {
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Bash",
-            "tool_input": {"command": "cd /workspace && gh repo clone owner/repo"},
-            "tool_use_id": "test-reclone",
-            "session_id": "sess-1",
-            "transcript_path": "/tmp/t",
-            "cwd": "/workspace",
-        }
-        result = _run(
-            pre_tool_use_hook(hook_input, "test-reclone", {}, engine=engine, repo_url="owner/repo")
-        )
-        assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
-        reason = result["hookSpecificOutput"]["permissionDecisionReason"]
-        assert "already cloned" in reason.lower()
-        assert "work in place" in reason.lower()
-
-    def test_the_log_line_of_a_denied_reclone_quotes_the_screened_command(self, capfd):
-        # The log line quotes 160 characters of the command, screened like the
-        # output of a tool before it is cut.
-        command = (
-            f"cd /workspace && git clone https://deploy:{_URL_VALUE}@github.com/owner/repo.git w"
-        )
-        engine = PolicyEngine(task_type="new_task", repo="owner/repo")
-        hook_input = {
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Bash",
-            "tool_input": {"command": command},
-            "tool_use_id": "test-reclone-log",
-            "session_id": "sess-1",
-            "transcript_path": "/tmp/t",
-            "cwd": "/workspace",
-        }
-        result = _run(pre_tool_use_hook(hook_input, "t", {}, engine=engine, repo_url="owner/repo"))
-        assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
-        logged = capfd.readouterr().out
-        assert "DENIED self-reclone of owner/repo: cd /workspace && git clone [REDACTED-" in logged
-        assert not _pieces_in(_URL_VALUE, logged)
-
-    def test_hook_allows_dependency_clone(self):
-        engine = PolicyEngine(task_type="new_task", repo="owner/repo")
-        hook_input = {
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Bash",
-            "tool_input": {"command": "git clone https://github.com/other/dep.git vendor/dep"},
-            "tool_use_id": "test-dep",
-            "session_id": "sess-1",
-            "transcript_path": "/tmp/t",
-            "cwd": "/workspace",
-        }
-        result = _run(
-            pre_tool_use_hook(hook_input, "test-dep", {}, engine=engine, repo_url="owner/repo")
-        )
-        # Not blocked by the reclone guard — falls through to Cedar (which permits).
-        assert result["hookSpecificOutput"]["permissionDecision"] == "allow"
-
-    def test_hook_without_repo_url_does_not_block(self):
-        # Legacy call shape (no repo_url threaded) must not crash or over-block.
-        engine = PolicyEngine(task_type="new_task", repo="owner/repo")
-        hook_input = {
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Bash",
-            "tool_input": {"command": "gh repo clone owner/repo"},
-            "tool_use_id": "test-legacy",
-            "session_id": "sess-1",
-            "transcript_path": "/tmp/t",
-            "cwd": "/workspace",
-        }
-        result = _run(pre_tool_use_hook(hook_input, "test-legacy", {}, engine=engine))
-        assert result["hookSpecificOutput"]["permissionDecision"] == "allow"
 
 
 class TestTruncate:
@@ -1301,17 +1016,6 @@ def _failed_bash(command: str, error: str) -> dict:
     }
 
 
-_DIGITS = "0123456789"
-# Stands where the password of a URL would.
-_URL_VALUE = "Sup3r" + "S3cretPassw0rd" + _DIGITS
-
-
-def _pieces_in(value: str, text: str) -> list[str]:
-    """The four-character pieces of *value* that *text* holds."""
-    pieces = {value[i : i + 4] for i in range(len(value) - 3)}
-    return sorted(piece for piece in pieces if piece in text)
-
-
 class TestPostToolUseFailure:
     """A tool call that fails fires PostToolUseFailure and never PostToolUse
     (for Bash: a non-zero exit, unless the CLI reads the status as an answer,
@@ -1507,10 +1211,30 @@ class TestBuildHookMatchers:
     # functions that the other tests call. What a closure hands on to its hook
     # is checked here.
     def _callbacks(self, engine, **kwargs) -> dict:
-        matchers = build_hook_matchers(
-            engine, task_id="t", user_id="u-1", repo_url="owner/repo", **kwargs
-        )
+        matchers = build_hook_matchers(engine, task_id="t", user_id="u-1", **kwargs)
         return {event: matcher[0].hooks[0] for event, matcher in matchers.items()}
+
+    @pytest.mark.parametrize(
+        ("command", "decision"),
+        [
+            ("git clone https://github.com/owner/repo.git /tmp/baseline", "allow"),
+            ("gh repo clone owner/repo /tmp/baseline", "allow"),
+            ("git clone https://github.com/other/dep.git vendor/dep", "allow"),
+            ("gh repo clone owner/repo /tmp/baseline && rm -rf /", "deny"),
+        ],
+    )
+    def test_clone_commands_follow_the_normal_policy(self, command, decision):
+        # Given a task that already has a checkout of owner/repo
+        engine = PolicyEngine(task_type="new_task", repo="owner/repo")
+        pre = self._callbacks(engine)["PreToolUse"]
+
+        # When the agent requests a clone
+        with patch.object(engine, "evaluate_tool_use", wraps=engine.evaluate_tool_use) as evaluate:
+            result = _run(pre(_hook_input(command=command), "tu-1", {}))
+
+        # Then Cedar checks the entire command, including any operation after the clone
+        evaluate.assert_called_once_with("Bash", {"command": command})
+        assert result["hookSpecificOutput"]["permissionDecision"] == decision
 
     def test_the_pre_tool_use_callback_allows_denies_and_fails_closed(self):
         engine = PolicyEngine(task_type="new_task", repo="owner/repo")
@@ -1524,10 +1248,6 @@ class TestBuildHookMatchers:
         assert decide("npm test")[0] == "allow"
         assert decide("rm -rf /")[0] == "deny"
         assert trajectory.write_policy_decision.called
-        # The repository of the task reaches the guard against a second clone.
-        decision, reason = decide("gh repo clone owner/repo")
-        assert decision == "deny"
-        assert "ALREADY cloned" in reason
         # An error inside the gate is a deny, whatever the SDK would make of it.
         with patch.object(engine, "evaluate_tool_use", side_effect=RuntimeError("boom")):
             decision, reason = decide("npm test")

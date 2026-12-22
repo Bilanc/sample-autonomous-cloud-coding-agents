@@ -994,7 +994,7 @@ class TestErrorResult:
             ),
         )
 
-        # The error classifier reads the subtype from this wrapper.
+        # cdk/src/handlers/shared/error-classifier.ts keys on this wrapper.
         assert run.result.error == "Agent session error (subtype='error_max_turns')"
 
     def test_several_reasons_are_all_kept(self, monkeypatch):

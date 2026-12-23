@@ -47,7 +47,7 @@ from telemetry import _TrajectoryWriter
 if TYPE_CHECKING:
     from claude_agent_sdk import ClaudeSDKClient, Message
 
-WaitForReply = Callable[[AgentResult], Awaitable[str | None]]
+WaitForNextUserMessage = Callable[[AgentResult], Awaitable[str | None]]
 
 
 def _screened_text(value: Any) -> str:
@@ -494,7 +494,7 @@ async def _session_messages(
     client: ClaudeSDKClient,
     prompt: str,
     result: AgentResult,
-    wait_for_reply: WaitForReply | None,
+    wait_for_next_user_message: WaitForNextUserMessage | None,
 ) -> AsyncIterator[Message]:
     """Finish each response stream before sending another query on the same client."""
     while True:
@@ -503,10 +503,10 @@ async def _session_messages(
             yield message
 
         # The caller has now processed the result, including provider and budget errors.
-        if wait_for_reply is None or result.status != "success":
+        if wait_for_next_user_message is None or result.status != "success":
             return
 
-        reply = await wait_for_reply(result.model_copy())
+        reply = await wait_for_next_user_message(result.model_copy())
         if reply is None:
             return
 
@@ -523,7 +523,7 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
     config: TaskConfig,
     cwd: str = AGENT_WORKSPACE,
     trajectory: _TrajectoryWriter | None = None,
-    wait_for_reply: WaitForReply | None = None,
+    wait_for_next_user_message: WaitForNextUserMessage | None = None,
 ) -> AgentResult:
     """Run one query, or keep the client open until the reply source returns None."""
     from claude_agent_sdk import (
@@ -660,7 +660,7 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
         log("AGENT", "Connecting to Claude Code CLI subprocess...")
         await client.connect()
         log("AGENT", "Connected. Sending prompt...")
-        async for message in _session_messages(client, prompt, result, wait_for_reply):
+        async for message in _session_messages(client, prompt, result, wait_for_next_user_message):
             if isinstance(message, SystemMessage):
                 message_counts["system"] += 1
                 log("SYS", f"{message.subtype}: {message.data}")

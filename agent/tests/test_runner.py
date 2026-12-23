@@ -1091,7 +1091,7 @@ class TestSessionReplies:
             _result(result="first", total_cost_usd=0.1, usage={"input_tokens": 10}),
             _assistant(sdk.TextBlock(text="second"), answer="two"),
             _result(result="second", total_cost_usd=0.3, usage={"input_tokens": 20}),
-            wait_for_reply=wait,
+            wait_for_next_user_message=wait,
         )
 
         # Then each answer is available before the next query on the same connection
@@ -1123,7 +1123,9 @@ class TestSessionReplies:
         wait = AsyncMock(return_value="try again")
 
         # When the next query fails
-        run = _run_agent(monkeypatch, _result(result="first"), failure, wait_for_reply=wait)
+        run = _run_agent(
+            monkeypatch, _result(result="first"), failure, wait_for_next_user_message=wait
+        )
 
         # Then the first answer cannot mask the failure or trigger another wait
         wait.assert_awaited_once()
@@ -1136,7 +1138,7 @@ class TestSessionReplies:
         wait = AsyncMock(return_value="go on")
 
         # When the follow-up has no result
-        run = _run_agent(monkeypatch, _result(result="first"), wait_for_reply=wait)
+        run = _run_agent(monkeypatch, _result(result="first"), wait_for_next_user_message=wait)
 
         # Then the pipeline can detect the missing result
         wait.assert_awaited_once()

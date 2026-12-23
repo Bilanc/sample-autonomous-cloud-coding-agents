@@ -218,6 +218,28 @@ def write_running(task_id: str) -> None:
         log("WARN", f"[task_state] write_running failed (best-effort): {type(e).__name__}: {e}")
 
 
+def write_waiting_for_reply(task_id: str, waiting: bool) -> None:
+    """Record when the runner is waiting for user input without changing task status."""
+    try:
+        table = _get_table()
+        if table is not None:
+            table.update_item(
+                Key={"task_id": task_id},
+                UpdateExpression="SET waiting_for_reply = :waiting, updated_at = :now",
+                # Claude can finish its first answer before the orchestrator marks the task RUNNING.
+                ConditionExpression="#s IN (:hydrating, :running)",
+                ExpressionAttributeNames={"#s": "status"},
+                ExpressionAttributeValues={
+                    ":hydrating": "HYDRATING",
+                    ":running": "RUNNING",
+                    ":waiting": waiting,
+                    ":now": _now_iso(),
+                },
+            )
+    except Exception as e:
+        log("WARN", f"[task_state] Could not update waiting state: {type(e).__name__}")
+
+
 def write_terminal(task_id: str, status: str, result: dict | None = None) -> None:  # noqa: C901 -- 24 when the ceiling of 15 was set; must not grow
     """Transition a task to a terminal state (COMPLETED or FAILED).
 

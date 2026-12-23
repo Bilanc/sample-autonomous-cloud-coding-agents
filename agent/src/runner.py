@@ -28,6 +28,7 @@ from __future__ import annotations
 import os
 import subprocess
 from collections.abc import AsyncIterator, Awaitable, Callable
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from clarification_tool import (
@@ -38,6 +39,7 @@ from clarification_tool import (
 from config import AGENT_WORKSPACE
 from gateway_tools import GATEWAY_SERVER_NAME, build_gateway_server
 from hooks import _map_strings, _screened
+from live_session import get_live_session
 from models import AgentResult, TaskConfig, TokenUsage
 from output_scanner import scan_tool_output
 from progress_writer import _ProgressWriter
@@ -47,7 +49,7 @@ from telemetry import _TrajectoryWriter
 if TYPE_CHECKING:
     from claude_agent_sdk import ClaudeSDKClient, Message
 
-WaitForNextUserMessage = Callable[[AgentResult], Awaitable[str | None]]
+WaitForNextUserMessageCallback = Callable[[AgentResult], Awaitable[str | None]]
 
 
 def _screened_text(value: Any) -> str:
@@ -494,7 +496,7 @@ async def _session_messages(
     client: ClaudeSDKClient,
     prompt: str,
     result: AgentResult,
-    wait_for_next_user_message: WaitForNextUserMessage | None,
+    wait_for_next_user_message_callback: WaitForNextUserMessageCallback | None,
 ) -> AsyncIterator[Message]:
     """Finish each response stream before sending another query on the same client."""
     while True:
@@ -503,10 +505,10 @@ async def _session_messages(
             yield message
 
         # The caller has now processed the result, including provider and budget errors.
-        if wait_for_next_user_message is None or result.status != "success":
+        if wait_for_next_user_message_callback is None or result.status != "success":
             return
 
-        reply = await wait_for_next_user_message(result.model_copy())
+        reply = await wait_for_next_user_message_callback(result.model_copy())
         if reply is None:
             return
 
@@ -523,7 +525,7 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
     config: TaskConfig,
     cwd: str = AGENT_WORKSPACE,
     trajectory: _TrajectoryWriter | None = None,
-    wait_for_next_user_message: WaitForNextUserMessage | None = None,
+    wait_for_next_user_message_callback: WaitForNextUserMessageCallback | None = None,
 ) -> AgentResult:
     """Run one query, or keep the client open until the reply source returns None."""
     from claude_agent_sdk import (
@@ -651,6 +653,12 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
     from microvm_credentials import ScopedCredentialBroker
     from microvm_lifecycle import get_context
 
+    session = get_live_session(config.task_id)
+    if session:
+        # Bind the task's progress logger now so the loop only passes the turn result.
+        wait_for_next_user_message_callback = partial(
+            session.wait_for_next_user_message, progress_logger=progress
+        )
     broker = None
     try:
         lifecycle = get_context(config.task_id or "")
@@ -660,7 +668,9 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
         log("AGENT", "Connecting to Claude Code CLI subprocess...")
         await client.connect()
         log("AGENT", "Connected. Sending prompt...")
-        async for message in _session_messages(client, prompt, result, wait_for_next_user_message):
+        async for message in _session_messages(
+            client, prompt, result, wait_for_next_user_message_callback
+        ):
             if isinstance(message, SystemMessage):
                 message_counts["system"] += 1
                 log("SYS", f"{message.subtype}: {message.data}")
@@ -907,6 +917,10 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
             result.status = "error"
             result.error = f"Claude session failed: {err_text}"
     finally:
+        # The runner has finished and can no longer pass user messages to Claude.
+        # Close the live session so the server rejects new user messages.
+        if session:
+            session.close()
         # Also cover startup/query failure and cancellation, before pipeline
         # teardown removes the task's lifecycle registry entry.
         try:

@@ -220,6 +220,205 @@ def _invocation_payload(task_id: str = "task-sync-1") -> dict:
     }
 
 
+def test_session_reply_reaches_waiting_workflow(client, monkeypatch):
+    # Given an interactive task that has finished its first answer
+    from unittest.mock import AsyncMock
+
+    import claude_agent_sdk as sdk
+
+    import runner
+    from models import TaskConfig
+    from workflow import StepContext, load_workflow
+    from workflow.runner import _handle_run_agent
+
+    waiting = threading.Event()
+    done = threading.Event()
+    sdk_client = MagicMock()
+    sdk_client.connect = AsyncMock()
+    sdk_client.query = AsyncMock()
+    sdk_client.disconnect = AsyncMock()
+    progress = MagicMock()
+    table = MagicMock()
+    monkeypatch.setattr(server.task_state, "_get_table", lambda: table)
+    monkeypatch.setattr(server.task_state, "write_heartbeat", lambda _: None)
+
+    async def responses():
+        # The second response reaches the budget, which ends the session.
+        stopped = sdk_client.query.await_count > 1
+        yield sdk.ResultMessage(
+            subtype="error_max_budget_usd" if stopped else "success",
+            is_error=stopped,
+            duration_ms=1,
+            duration_api_ms=1,
+            num_turns=1,
+            session_id="sdk-session",
+        )
+
+    def workflow(**kwargs):
+        wf = load_workflow("default/agent-v1")
+        ctx = StepContext(
+            workflow=wf,
+            config=TaskConfig(
+                task_id=kwargs["task_id"],
+                repo_url="o/r",
+                github_token="token",
+                aws_region="us-east-1",
+            ),
+            progress=progress,
+            system_prompt="Review the code",
+        )
+        _handle_run_agent(next(step for step in wf.steps if step.kind == "run_agent"), ctx)
+        done.set()
+
+    def on_milestone(milestone, details):
+        if milestone == "waiting_for_reply":
+            waiting.set()
+
+    progress.write_agent_milestone.side_effect = on_milestone
+    sdk_client.receive_response = responses
+    monkeypatch.setattr(sdk, "ClaudeSDKClient", MagicMock(return_value=sdk_client))
+    monkeypatch.setattr(runner, "_setup_agent_env", lambda config: None)
+    monkeypatch.setattr(runner, "_log_claude_cli_version", lambda: None)
+    monkeypatch.setattr(runner, "_initialize_policy_engine_and_hooks", lambda **kwargs: (None, {}))
+    monkeypatch.setattr(runner, "_ProgressWriter", MagicMock(return_value=progress))
+    monkeypatch.setenv("TASK_STARTED_AT", str(int(time.time())))
+    monkeypatch.setenv("AGENTCORE_MAX_LIFETIME_S", "130")
+    monkeypatch.setattr(server, "run_task", workflow)
+    headers = {"X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": "live-session"}
+    payload = _invocation_payload("live")
+    payload["input"]["interactive"] = True
+    assert client.post("/invocations", json=payload, headers=headers).status_code == 200
+    assert waiting.wait(3)
+
+    # When a teammate replies to that task in the original runtime
+    text = "Explain this " + "λ" * 4000
+    reply = {
+        "input": {
+            "action": "reply",
+            "task_id": "live",
+            "message_id": "reply-1",
+            "user_id": "teammate",
+            "message": text,
+        }
+    }
+    spawn = MagicMock()
+    monkeypatch.setattr(server, "_spawn_background", spawn)
+    assert client.get("/ping").json()["status"] == "HealthyBusy"
+    response = client.post("/invocations", json=reply, headers=headers)
+
+    # Then the same runner receives the full message once and stops accepting replies when it exits
+    assert response.json()["output"] == {"accepted": True, "message_id": "reply-1"}
+    assert done.wait(3)
+    sdk_client.connect.assert_awaited_once()
+    sdk_client.disconnect.assert_awaited_once()
+    assert [q.kwargs["prompt"] for q in sdk_client.query.await_args_list] == ["", text]
+    assert [
+        call.kwargs["ExpressionAttributeValues"][":waiting"]
+        for call in table.update_item.call_args_list
+    ] == [True, False]
+    assert progress.write_agent_milestone.call_args.args[0] == "nudge_acknowledged"
+    assert (
+        client.post("/invocations", json=reply, headers=headers).json()["output"]["accepted"]
+        is False
+    )
+    spawn.assert_not_called()
+
+
+def test_working_session_queues_replies_once_in_order(client, monkeypatch):
+    # Given a task that is still working on its first response
+    import asyncio
+
+    from live_session import LiveSession
+    from models import AgentResult
+
+    session = LiveSession("working", "original")
+    assert session.register()
+    setup = MagicMock()
+    monkeypatch.setattr(server, "_extract_invocation_params", setup)
+    headers = {"X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": "original"}
+    try:
+        # When the server receives two replies before the SDK is ready and sees the first ID twice
+        for message_id, text in [("a", "first"), ("a", "first"), ("b", "second")]:
+            reply = {
+                "input": {
+                    "action": "reply",
+                    "task_id": "working",
+                    "message_id": message_id,
+                    "user_id": "member",
+                    "message": text,
+                }
+            }
+            assert client.post("/invocations", json=reply, headers=headers).json()["output"][
+                "accepted"
+            ]
+
+        # Then each message reaches the runner in order without another task setup
+        for expected in ["first", "second"]:
+            assert (
+                asyncio.run(session.wait_for_next_user_message(AgentResult(), progress_logger=None))
+                == expected
+            )
+        setup.assert_not_called()
+    finally:
+        session.close()
+
+
+@pytest.mark.parametrize(
+    ("task_id", "session_id"), [("task", "wrong"), ("wrong", "original"), ("task", "")]
+)
+def test_reply_requires_original_task_and_sandbox(client, monkeypatch, task_id, session_id):
+    # Given a running session with a known task and runtime
+    from live_session import LiveSession
+
+    session = LiveSession("task", "original")
+    assert session.register()
+    spawn = MagicMock()
+    monkeypatch.setattr(server, "_spawn_background", spawn)
+    try:
+        # When a reply arrives outside that task or runtime
+        response = client.post(
+            "/invocations",
+            headers={"X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": session_id},
+            json={
+                "input": {
+                    "action": "reply",
+                    "message_id": "a",
+                    "user_id": "member",
+                    "task_id": task_id,
+                    "message": "hi",
+                }
+            },
+        )
+
+        # Then the caller can distinguish a missing session from an accepted reply
+        assert response.json()["output"] == {"accepted": False, "reason": "session_unavailable"}
+        spawn.assert_not_called()
+    finally:
+        session.close()
+
+
+def test_session_wait_respects_remaining_lifetime(monkeypatch):
+    # Given a sandbox at the end of its lifetime
+    import asyncio
+
+    from live_session import LiveSession
+    from models import AgentResult
+
+    monkeypatch.setenv("TASK_STARTED_AT", "1")
+    monkeypatch.setattr(server.task_state, "write_waiting_for_reply", MagicMock())
+    session = LiveSession("expiring", "original")
+    assert session.register()
+    try:
+        # When the runner has finished an answer
+        reply = asyncio.run(session.wait_for_next_user_message(AgentResult(), progress_logger=None))
+
+        # Then the workflow can finish without issuing another query
+        assert reply is None
+        assert not session.deliver("original", "late", "user", "too late")
+    finally:
+        session.close()
+
+
 def test_sync_path_regression_when_accept_is_missing(client, monkeypatch):
     """No Accept header → JSON acceptance shape preserved."""
     started = threading.Event()

@@ -28,6 +28,7 @@ from __future__ import annotations
 import os
 import subprocess
 from collections.abc import AsyncIterator, Awaitable, Callable
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from clarification_tool import (
@@ -38,6 +39,7 @@ from clarification_tool import (
 from config import AGENT_WORKSPACE
 from gateway_tools import GATEWAY_SERVER_NAME, build_gateway_server
 from hooks import _map_strings, _screened
+from live_session import get_live_session
 from models import AgentResult, TaskConfig, TokenUsage
 from output_scanner import scan_tool_output
 from progress_writer import _ProgressWriter
@@ -651,6 +653,9 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
     from microvm_credentials import ScopedCredentialBroker
     from microvm_lifecycle import get_context
 
+    session = get_live_session(config.task_id)
+    if session:
+        wait_for_next_user_message = partial(session.wait_for_next_user_message, progress=progress)
     broker = None
     try:
         lifecycle = get_context(config.task_id or "")
@@ -907,6 +912,9 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
             result.status = "error"
             result.error = f"Claude session failed: {err_text}"
     finally:
+        # A reply during disconnect or post-run delivery would have no consumer.
+        if session:
+            session.close()
         # Also cover startup/query failure and cancellation, before pipeline
         # teardown removes the task's lifecycle registry entry.
         try:

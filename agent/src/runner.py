@@ -2,7 +2,7 @@
 
 Between-turns injection seam (nudges)
 -------------------------------------
-User nudges and other synthetic mid-task steering messages are injected via
+While a query is in progress, nudges are injected via
 the Claude Agent SDK's ``Stop`` hook (registered in ``hooks.build_hook_matchers``),
 NOT the message-receive loop below.
 
@@ -27,7 +27,8 @@ from __future__ import annotations
 
 import os
 import subprocess
-from typing import Any, Literal
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import TYPE_CHECKING, Any, Literal
 
 from clarification_tool import (
     CLARIFICATION_SERVER_NAME,
@@ -42,6 +43,11 @@ from output_scanner import scan_tool_output
 from progress_writer import _ProgressWriter
 from shell import _clean_env, log, log_error_cw, truncate
 from telemetry import _TrajectoryWriter
+
+if TYPE_CHECKING:
+    from claude_agent_sdk import ClaudeSDKClient, Message
+
+WaitForNextUserMessage = Callable[[AgentResult], Awaitable[str | None]]
 
 
 def _screened_text(value: Any) -> str:
@@ -484,14 +490,42 @@ def _register_gateway_server(mcp_servers: dict[str, Any]) -> None:
         log("AGENT", "AgentCore Gateway tool bridge registered (mcp__abca_gateway__*)")
 
 
+async def _session_messages(
+    client: ClaudeSDKClient,
+    prompt: str,
+    result: AgentResult,
+    wait_for_next_user_message: WaitForNextUserMessage | None,
+) -> AsyncIterator[Message]:
+    """Finish each response stream before sending another query on the same client."""
+    while True:
+        await client.query(prompt=prompt)
+        async for message in client.receive_response():
+            yield message
+
+        # The caller has now processed the result, including provider and budget errors.
+        if wait_for_next_user_message is None or result.status != "success":
+            return
+
+        reply = await wait_for_next_user_message(result.model_copy())
+        if reply is None:
+            return
+
+        # A follow-up that loses its stream must not inherit the last answer's success.
+        prompt = reply
+        result.status = "unknown"
+        result.result_text = ""
+        result.clarification_question = ""
+
+
 async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 was set); must not grow
     prompt: str,
     system_prompt: str,
     config: TaskConfig,
     cwd: str = AGENT_WORKSPACE,
     trajectory: _TrajectoryWriter | None = None,
+    wait_for_next_user_message: WaitForNextUserMessage | None = None,
 ) -> AgentResult:
-    """Invoke the Claude Agent SDK and stream output."""
+    """Run one query, or keep the client open until the reply source returns None."""
     from claude_agent_sdk import (
         AssistantMessage,
         ClaudeAgentOptions,
@@ -626,9 +660,7 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
         log("AGENT", "Connecting to Claude Code CLI subprocess...")
         await client.connect()
         log("AGENT", "Connected. Sending prompt...")
-        await client.query(prompt=prompt)
-        log("AGENT", "Prompt sent. Receiving messages...")
-        async for message in client.receive_response():
+        async for message in _session_messages(client, prompt, result, wait_for_next_user_message):
             if isinstance(message, SystemMessage):
                 message_counts["system"] += 1
                 log("SYS", f"{message.subtype}: {message.data}")
@@ -729,8 +761,9 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
                 message_counts["result"] += 1
                 subtype = getattr(message, "subtype", "unknown")
                 result.status = subtype
+                # The CLI reports cumulative session cost but per-query turns and usage.
                 result.cost_usd = getattr(message, "total_cost_usd", None)
-                result.num_turns = getattr(message, "num_turns", 0)
+                result.num_turns += getattr(message, "num_turns", 0)
                 result.session_id = getattr(message, "session_id", "") or ""
 
                 err_payload = getattr(message, "result", None)
@@ -758,7 +791,15 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
                 if raw_usage is not None:
                     # Handle both object (dataclass) and dict forms
                     usage = _parse_token_usage(raw_usage)
-                    result.usage = usage
+                    previous = result.usage or TokenUsage()
+                    result.usage = TokenUsage(
+                        input_tokens=previous.input_tokens + usage.input_tokens,
+                        output_tokens=previous.output_tokens + usage.output_tokens,
+                        cache_read_input_tokens=previous.cache_read_input_tokens
+                        + usage.cache_read_input_tokens,
+                        cache_creation_input_tokens=previous.cache_creation_input_tokens
+                        + usage.cache_creation_input_tokens,
+                    )
                     if all(v == 0 for v in usage.model_dump().values()):
                         log(
                             "WARN",
@@ -862,7 +903,7 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
         # The text of an exception may quote a command or a URL.
         err_text = _screened(str(e))
         progress.write_agent_error(error_type=type(e).__name__, message=err_text)
-        if result.status == "unknown":
+        if result.status in ("unknown", "success"):
             result.status = "error"
             result.error = f"Claude session failed: {err_text}"
     finally:

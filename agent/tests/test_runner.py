@@ -775,6 +775,8 @@ def _run_agent(
     stand in for those of the policy engine.
     """
     seen: dict[str, Any] = {}
+    calls = []
+    stream = iter(messages)
     hooks: dict[str, Any] = {}
 
     class Client:
@@ -782,19 +784,22 @@ def _run_agent(
             seen["options"] = options
 
         async def connect(self):
-            pass
+            calls.append("connect")
 
         async def query(self, prompt):
-            pass
+            calls.append(prompt)
 
         async def receive_response(self):
-            for message in messages:
+            for message in stream:
                 if isinstance(message, Exception):
                     raise message
                 yield message
+                if isinstance(message, sdk.ResultMessage):
+                    calls.append("response finished")
+                    return
 
         async def disconnect(self):
-            pass
+            calls.append("disconnect")
 
     progress = MagicMock()
     monkeypatch.setattr(sdk, "ClaudeSDKClient", Client)
@@ -806,7 +811,9 @@ def _run_agent(
     result: AgentResult = asyncio.run(
         runner.run_agent("prompt", "system", config or _config(), **run_agent_kwargs)
     )
-    return SimpleNamespace(result=result, progress=progress, options=seen["options"], hooks=hooks)
+    return SimpleNamespace(
+        result=result, progress=progress, options=seen["options"], hooks=hooks, calls=calls
+    )
 
 
 def _result(**fields: Any) -> sdk.ResultMessage:
@@ -1070,6 +1077,83 @@ def _tool_result(tool_use_id: str, content: Any, is_error: bool = False) -> sdk.
 def _turns_of(write: MagicMock) -> list[int]:
     """The ``turn`` of every event written through one progress-writer method."""
     return [call.kwargs["turn"] for call in write.call_args_list]
+
+
+class TestSessionReplies:
+    def test_waits_after_each_response_on_one_client(self, monkeypatch):
+        # Given a reply after the first answer and a request to end after the second
+        wait = AsyncMock(side_effect=["second question", None])
+
+        # When the CLI reports per-response usage and cumulative cost
+        run = _run_agent(
+            monkeypatch,
+            _assistant(sdk.TextBlock(text="first"), answer="one"),
+            _result(result="first", total_cost_usd=0.1, usage={"input_tokens": 10}),
+            _assistant(sdk.TextBlock(text="second"), answer="two"),
+            _result(result="second", total_cost_usd=0.3, usage={"input_tokens": 20}),
+            wait_for_next_user_message=wait,
+        )
+
+        # Then each answer is available before the next query on the same connection
+        assert run.calls == [
+            "connect",
+            "prompt",
+            "response finished",
+            "second question",
+            "response finished",
+            "disconnect",
+        ]
+        assert [call.args[0].result_text for call in wait.await_args_list] == ["first", "second"]
+        assert run.result.result_text == "second"
+        assert run.result.cost_usd == 0.3
+        assert run.result.num_turns == run.result.turns == 2
+        assert run.result.usage.input_tokens == 30
+        assert _turns_of(run.progress.write_agent_turn) == [1, 2]
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            _result(subtype="error_max_budget_usd", is_error=True),
+            _result(is_error=True, result="model unavailable"),
+            RuntimeError("stream broke"),
+        ],
+    )
+    def test_follow_up_error_ends_the_session(self, monkeypatch, failure):
+        # Given a live session that has answered once
+        wait = AsyncMock(return_value="try again")
+
+        # When the next query fails
+        run = _run_agent(
+            monkeypatch, _result(result="first"), failure, wait_for_next_user_message=wait
+        )
+
+        # Then the first answer cannot mask the failure or trigger another wait
+        wait.assert_awaited_once()
+        assert run.result.status == "error"
+        assert not run.result.result_text
+        assert run.calls[-1] == "disconnect"
+
+    def test_no_result_for_follow_up_does_not_reuse_success(self, monkeypatch):
+        # Given the response stream stops after the first result
+        wait = AsyncMock(return_value="go on")
+
+        # When the follow-up has no result
+        run = _run_agent(monkeypatch, _result(result="first"), wait_for_next_user_message=wait)
+
+        # Then the pipeline can detect the missing result
+        wait.assert_awaited_once()
+        assert run.result.status == "unknown"
+        assert not run.result.result_text
+
+    def test_one_shot_run_disconnects_after_first_result(self, monkeypatch):
+        # Given a task without a reply source
+        response = _result(result="done")
+
+        # When the response finishes
+        run = _run_agent(monkeypatch, response)
+
+        # Then no additional query is started
+        assert run.calls == ["connect", "prompt", "response finished", "disconnect"]
 
 
 class TestTurnCount:

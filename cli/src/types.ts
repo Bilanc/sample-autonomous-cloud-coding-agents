@@ -167,6 +167,8 @@ export interface ErrorClassification {
 
 /** Task detail returned by GET /v1/tasks/{task_id}. */
 export interface TaskDetail {
+  readonly is_session_owner?: boolean;
+  readonly waiting_for_reply?: boolean;
   /** Configured MicroVM approval-wait delay; 0 disables sleep. Absent on legacy records. */
   readonly microvm_sleep_after_s?: number;
   readonly task_id: string;
@@ -542,6 +544,7 @@ export interface CreateTaskResponse extends TaskDetail {
 
 /** Create task request body for POST /v1/tasks. */
 export interface CreateTaskRequest {
+  readonly interactive?: boolean;
   /** MicroVM approval-wait seconds before sleep (0 = off, omitted = the platform default). Does not extend approval deadlines. */
   readonly microvm_sleep_after_s?: number;
   /** Optional since #248 Phase 3: repo-less workflows submit without it. */

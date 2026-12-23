@@ -75,6 +75,11 @@ function isMicrovmStartFailure(result: StartSessionResult): result is MicrovmSta
   return result !== null && 'microvmStartFailure' in result;
 }
 
+function sessionRegistered(task: TaskRecord | undefined, handle: SessionHandle): boolean {
+  return task?.session_id === handle.sessionId
+    && (task.status === TaskStatus.RUNNING || task.status === TaskStatus.AWAITING_APPROVAL);
+}
+
 const MAX_POLL_ATTEMPTS = 1020; // ~8.5h at 30s intervals
 const MAX_CONSECUTIVE_ECS_POLL_FAILURES = 3;
 const MAX_CONSECUTIVE_ECS_COMPLETED_POLLS = 5;
@@ -198,13 +203,14 @@ const durableHandler: DurableExecutionHandler<OrchestrateTaskEvent, void> = asyn
     }
   });
 
+  const interactiveAgentCore = task.interactive && blueprintConfig.compute_type === 'agentcore';
+
   // Step 4: Start agent session — resolve compute strategy, invoke runtime, transition to RUNNING
   // Returns the full SessionHandle (serializable) so ECS polling can use it in step 5.
   const startResult: StartSessionResult = await context.step('start-session', async (): Promise<StartSessionResult> => {
     let autoRetried = false;
     let failureStatus: TaskRecord['status'] = TaskStatus.HYDRATING;
-    // Hoisted out of the `try` so the catch can reap a MicroVM that STARTED but
-    // whose registration did not complete — see the catch block.
+    // Keep the handle for cleanup if startup succeeds but registration fails.
     let strategy: ReturnType<typeof resolveComputeStrategy> | undefined;
     let startedHandle: Awaited<ReturnType<typeof startSessionWithRetry>>['handle'] | undefined;
     try {
@@ -261,9 +267,7 @@ const durableHandler: DurableExecutionHandler<OrchestrateTaskEvent, void> = asyn
         await strategy.stopSession(handle);
         return null;
       }
-      const alreadyRegistered = current?.session_id === handle.sessionId
-        && (current.status === TaskStatus.RUNNING || current.status === TaskStatus.AWAITING_APPROVAL);
-      if (alreadyRegistered) return handle;
+      if (sessionRegistered(current, handle)) return handle;
 
       await transitionTask(taskId, TaskStatus.HYDRATING, TaskStatus.RUNNING, {
         session_id: handle.sessionId,
@@ -299,14 +303,22 @@ const durableHandler: DurableExecutionHandler<OrchestrateTaskEvent, void> = asyn
 
       return handle;
     } catch (err) {
+      if (interactiveAgentCore && startedHandle && strategy) {
+        // Cancellation can win before the task row has a session ID to stop.
+        // A lost response to a committed registration must leave its runner alive.
+        const current = await loadTask(taskId, true).catch(readErr => {
+          log.warn('Could not reconcile interactive session registration', { error: String(readErr) });
+          return undefined;
+        });
+        if (sessionRegistered(current, startedHandle)) return startedHandle;
+        await strategy.stopSession(startedHandle);
+        if (current && TERMINAL_STATUSES.includes(current.status)) return null;
+      }
       if (blueprintConfig.compute_type === 'lambda-microvm') {
         try {
           const current = await loadTask(taskId, true);
           // A lost DynamoDB update response does not undo its committed result.
-          if (startedHandle && current.session_id === startedHandle.sessionId
-            && (current.status === TaskStatus.RUNNING || current.status === TaskStatus.AWAITING_APPROVAL)) {
-            return startedHandle;
-          }
+          if (startedHandle && sessionRegistered(current, startedHandle)) return startedHandle;
           if (TERMINAL_STATUSES.includes(current.status)) {
             if (startedHandle && strategy) await strategy.stopSession(startedHandle);
             if (!startedHandle && err instanceof MicrovmStartUncertainError) {
@@ -337,13 +349,6 @@ const durableHandler: DurableExecutionHandler<OrchestrateTaskEvent, void> = asyn
       // non-throwing for this backend, and the extra try/catch guarantees that
       // even a surprise (a non-microvm strategy, a synchronous throw) cannot
       // replace the ORIGINAL failure — which is the one the user needs to see.
-      //
-      // Scoped to `lambda-microvm` deliberately. ECS and AgentCore have the same
-      // structural window, but generalising here would issue `StopTask` /
-      // `StopRuntimeSession` calls the ORCHESTRATOR role may not be granted (those
-      // grants live on the cancel Lambda), turning a clean failure into a clean
-      // failure plus a misleading AccessDenied. Widening it is a follow-up that
-      // needs the IAM change reviewed alongside.
       if (startedHandle?.strategyType === 'lambda-microvm' && strategy) {
         try {
           log.warn('Session start failed after the MicroVM was created — terminating the orphan', {
@@ -435,7 +440,7 @@ const durableHandler: DurableExecutionHandler<OrchestrateTaskEvent, void> = asyn
     // Reach normal finalization without starting another VM.
     await context.step('finalize-before-session', async () => {
       await finalizeTask(taskId, { attempts: 0 }, task.user_id);
-      await deleteMicrovmPayload(taskId);
+      if (blueprintConfig.compute_type === 'lambda-microvm') await deleteMicrovmPayload(taskId);
     });
     return;
   }
@@ -567,6 +572,10 @@ const durableHandler: DurableExecutionHandler<OrchestrateTaskEvent, void> = asyn
       }
     } finally {
       // Even a database finalization failure must not lose cleanup of this handle.
+      if (interactiveAgentCore && finalPollState.lastStatus === TaskStatus.CANCELLED) {
+        // Cancel may have read the task before registration and committed just after it.
+        await resolveComputeStrategy(blueprintConfig).stopSession(sessionHandle);
+      }
       if (microvmStrategy && sessionHandle.strategyType === 'lambda-microvm') {
         await stopMicrovmWithDiagnostics({
           taskId,

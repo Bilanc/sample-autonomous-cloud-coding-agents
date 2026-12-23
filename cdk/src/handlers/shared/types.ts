@@ -157,6 +157,10 @@ export type ChannelSource = 'api' | 'webhook' | 'slack' | 'linear' | 'jira';
  * Full task record as stored in DynamoDB.
  */
 export interface TaskRecord {
+  readonly interactive?: boolean;
+  /** Verified Factory organisation allowed to participate in this session. */
+  readonly session_org_id?: string;
+  readonly waiting_for_reply?: boolean;
   readonly task_id: string;
   readonly user_id: string;
   /** Cognito group names captured at admission for team-budget rollups. */
@@ -490,6 +494,8 @@ export interface TaskNotificationsConfig {
  * Strips internal fields not exposed in the API.
  */
 export interface TaskDetail {
+  readonly is_session_owner?: boolean;
+  readonly waiting_for_reply?: boolean;
   /** Configured MicroVM approval-wait delay; 0 disables sleep. Absent on legacy records. */
   readonly microvm_sleep_after_s?: number;
   readonly task_id: string;
@@ -865,6 +871,7 @@ export interface ReplayBundle {
  * Keep in sync with ``cli/src/types.ts``.
  */
 export interface CreateTaskRequest {
+  readonly interactive?: boolean;
   /** MicroVM approval-wait seconds before sleep (0 = off, omitted = the contract default). Does not extend approval deadlines. */
   readonly microvm_sleep_after_s?: number;
   /** Target repository (``owner/repo``). Optional since #248 Phase 3: a
@@ -1113,6 +1120,7 @@ export function toTaskDetail(
     task_description: record.task_description ?? null,
     branch_name: record.branch_name,
     session_id: record.session_id ?? null,
+    ...(record.interactive && { waiting_for_reply: record.status === 'RUNNING' && record.waiting_for_reply === true }),
     pr_url: record.pr_url ?? null,
     error_message: record.error_message ?? null,
     error_classification: classifyError(record.error_message),
@@ -1166,7 +1174,7 @@ export function toTaskDetail(
 }
 
 /**
- * Maximum length (in characters, after trim) of a nudge ``message``.
+ * Maximum length of a queued nudge after trimming. Interactive replies do not use this limit.
  *
  * Mirrored in ``cli/src/types.ts`` as ``NUDGE_MAX_MESSAGE_LENGTH`` and
  * consumed both client-side (for fail-fast rejection without a round-trip)
@@ -1177,24 +1185,20 @@ export const NUDGE_MAX_MESSAGE_LENGTH = 2000;
 /**
  * Nudge request body for POST /v1/tasks/{task_id}/nudge (Phase 2).
  *
- * A nudge is a short, between-turns steering message from the user to a
- * running agent. It is written to `TaskNudgesTable` after guardrail
- * screening + rate limiting, then picked up by the agent's nudge_reader
- * at the next between-turns seam and injected as an authoritative
- * `<user_nudge>` XML block.
+ * Both paths screen and rate-limit messages. Interactive sessions receive
+ * replies directly. Other tasks pick up queued messages from TaskNudgesTable
+ * between turns.
  *
  * Keep in sync with `cli/src/types.ts`.
  */
 export interface NudgeRequest {
-  /** Free-text steering message. Max 2000 chars after trim; guardrail-screened. */
+  /** Free-text message. Only queued nudges are limited to 2000 characters after trimming. */
   readonly message: string;
 }
 
 /**
- * Nudge response body. Returned with HTTP 202 Accepted — the nudge has
- * been persisted but has not yet reached the agent; it will be injected
- * at the next between-turns seam. Callers wanting confirmation that the
- * agent saw the nudge should watch task events for `nudge_consumed`.
+ * HTTP 202 means the interactive runner accepted the reply or the nudge
+ * was queued for delivery between turns. Neither confirms a model response.
  */
 export interface NudgeResponse {
   readonly task_id: string;

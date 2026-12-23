@@ -100,6 +100,38 @@ beforeEach(() => {
 });
 
 describe('get-task handler', () => {
+  test.each([
+    ['shared session', { interactive: true, session_org_id: 'org' }, 200],
+    ['other organization', { interactive: true, session_org_id: 'other' }, 403],
+    ['unshared session', { interactive: true }, 403],
+    ['non-interactive task', { session_org_id: 'org' }, 403],
+  ])('checks teammate access to task details for a %s', async (_, fields, status) => {
+    // Given a task created by another user and a caller verified for one organization
+    mockSend.mockResolvedValueOnce({ Item: { ...TASK_RECORD, ...fields } });
+    const event = makeEvent({ headers: { 'X-Org-Id': 'other' } });
+    event.requestContext.authorizer = { userId: 'propelauth-teammate', sessionOrgId: 'org' };
+
+    // When the teammate requests task details
+    const result = await handler(event);
+
+    // Then only explicitly shared sessions in that organization are visible
+    expect(result.statusCode).toBe(status);
+    if (status === 200) {
+      expect(JSON.parse(result.body).data).toMatchObject({ is_session_owner: false, waiting_for_reply: false });
+    }
+  });
+
+  test.each([['RUNNING', true], ['CANCELLED', false]])('shows whether an interactive task in %s is waiting', async (status, waiting) => {
+    // Given an interactive task whose last answer left it waiting
+    mockSend.mockResolvedValueOnce({ Item: { ...TASK_RECORD, status, interactive: true, waiting_for_reply: true } });
+
+    // When the owner opens the session
+    const result = await handler(makeEvent());
+
+    // Then cancellation takes precedence over the last waiting flag
+    expect(JSON.parse(result.body).data).toMatchObject({ is_session_owner: true, waiting_for_reply: waiting });
+  });
+
   test('returns task detail successfully', async () => {
     const result = await handler(makeEvent());
 

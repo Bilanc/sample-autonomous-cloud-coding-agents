@@ -127,6 +127,25 @@ beforeEach(() => {
 });
 
 describe('get-task-events handler', () => {
+  test.each([
+    ['org', 200],
+    ['other', 403],
+  ])('checks the verified organization %s before reading shared events', async (sessionOrgId, status) => {
+    // Given a different user requesting the events of an interactive session
+    mockSend.mockReset();
+    mockSend.mockResolvedValueOnce({ Item: { ...TASK_RECORD, interactive: true, session_org_id: 'org' } });
+    mockSend.mockResolvedValue({ Items: EVENT_ITEMS });
+    const event = makeEvent({ headers: { 'X-Org-Id': 'org' } });
+    event.requestContext.authorizer = { userId: 'propelauth-teammate', sessionOrgId };
+
+    // When that user opens the event stream
+    const result = await handler(event);
+
+    // Then only a teammate in the verified organization can query the events
+    expect(result.statusCode).toBe(status);
+    expect(MockQueryCommand).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+  });
+
   test('returns events for a task', async () => {
     const result = await handler(makeEvent());
 

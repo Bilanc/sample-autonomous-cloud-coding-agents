@@ -18,6 +18,7 @@
  */
 
 import type { APIGatewayProxyEvent } from 'aws-lambda';
+import type { TaskRecord } from './types';
 
 /**
  * Read a request header by name, whatever its casing. HTTP header names are
@@ -54,6 +55,21 @@ export function extractUserId(event: APIGatewayProxyEvent): string | null {
   if (typeof authorizer.claims?.sub === 'string') return authorizer.claims.sub;
   if (typeof authorizer.userId === 'string') return authorizer.userId;
   return null;
+}
+
+/**
+ * Only interactive Factory sessions share reads and replies with verified organization members.
+ * Other task operations, including cancellation, remain owner-only.
+ */
+export function canAccessSession(
+  event: APIGatewayProxyEvent,
+  task: Pick<TaskRecord, 'user_id' | 'interactive' | 'session_org_id'>,
+): boolean {
+  const userId = extractUserId(event);
+  if (!userId) return false;
+  if (task.user_id === userId) return true;
+  return task.interactive === true && !!task.session_org_id
+    && task.session_org_id === event.requestContext.authorizer?.sessionOrgId;
 }
 
 /**

@@ -27,7 +27,7 @@ import type { CreateTaskRequest } from './shared/types';
 import { parseBody } from './shared/validation';
 
 /**
- * POST /v1/tasks — Create a new task (Cognito-authenticated).
+ * POST /v1/tasks — Create a new task.
  */
 export async function handler(event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> {
   const requestId = ulid();
@@ -45,12 +45,21 @@ export async function handler(event: APIGatewayProxyEvent): Promise<APIGatewayPr
       return errorResponse(400, ErrorCode.VALIDATION_ERROR, 'Request body must be valid JSON.', requestId);
     }
 
+    if (body.interactive !== undefined && typeof body.interactive !== 'boolean') {
+      return errorResponse(400, ErrorCode.VALIDATION_ERROR, 'Field "interactive" must be a boolean.', requestId);
+    }
+    const sessionOrgId = event.requestContext.authorizer?.sessionOrgId;
+    if (body.interactive && !sessionOrgId) {
+      return errorResponse(403, ErrorCode.FORBIDDEN, 'Interactive sessions require a verified Factory organization.', requestId);
+    }
+
     // 3. Extract idempotency key
     const idempotencyKey = event.headers['Idempotency-Key'] ?? event.headers['idempotency-key'];
 
     // 4. Delegate to shared core
     return await createTaskCore(body, {
       userId,
+      ...(body.interactive && { sharedSession: { interactive: true, session_org_id: sessionOrgId } }),
       teamIds: extractUserGroups(event),
       channelSource: 'api',
       channelMetadata: buildChannelMetadata(event),

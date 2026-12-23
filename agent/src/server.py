@@ -30,6 +30,7 @@ from pydantic import BaseModel
 
 import task_state
 from config import resolve_github_token
+from live_session import LiveSession, get_live_session
 from microvm_http import microvm_resume, microvm_suspend
 from microvm_lifecycle import (
     LifecycleUnavailable,
@@ -383,6 +384,7 @@ def _run_task_background(
     attachments: list[dict] | None = None,
     resolved_assets: list[dict] | None = None,
     microvm_id: str = "",
+    live_session: LiveSession | None = None,
 ) -> None:
     """Run the agent task in a background thread."""
     global _background_pipeline_failed
@@ -494,6 +496,8 @@ def _run_task_background(
             )
             task_state.write_terminal(task_id, "FAILED", backup.model_dump())
     finally:
+        if live_session:
+            live_session.close()
         if lifecycle:
             unregister_task(lifecycle)
         stop_heartbeat.set()
@@ -757,6 +761,25 @@ async def invoke_agent(request: Request, body: InvocationRequest):
     )
 
     inp = body.input
+    if inp.get("action") == "reply":
+        # A reply can land on a fresh runtime after eviction. Never start a task
+        # or resolve credentials for a message intended for a missing session.
+        if not all(
+            isinstance(inp.get(k), str) and inp[k].strip()
+            for k in ("task_id", "message_id", "user_id", "message")
+        ):
+            return JSONResponse(status_code=400, content={"error": "Invalid session reply"})
+        session = get_live_session(inp["task_id"])
+        if session and session.deliver(
+            session_hdr, inp["message_id"], inp["user_id"], inp["message"]
+        ):
+            return JSONResponse(
+                content={"output": {"accepted": True, "message_id": inp["message_id"]}}
+            )
+        return JSONResponse(
+            content={"output": {"accepted": False, "reason": "session_unavailable"}}
+        )
+
     task_id_log = str(inp.get("task_id", ""))
     repo_url_log = str(inp.get("repo_url") or os.environ.get("REPO_URL", ""))
     try:
@@ -791,8 +814,20 @@ async def invoke_agent(request: Request, body: InvocationRequest):
         )
 
     _debug_cw("routing to sync path", task_id=task_id_log or None)
-    _spawn_background(params)
     task_id = params["task_id"]
+    if inp.get("interactive") is True:
+        if not session_hdr or not task_id:
+            return JSONResponse(status_code=400, content={"error": "Missing task or session ID"})
+        session = LiveSession(task_id, session_hdr)
+        if not session.register():
+            return JSONResponse(status_code=409, content={"error": "Session already running"})
+        params["live_session"] = session
+    try:
+        _spawn_background(params)
+    except Exception:
+        if "live_session" in params:
+            params["live_session"].close()
+        raise
     return JSONResponse(
         content={
             "output": {

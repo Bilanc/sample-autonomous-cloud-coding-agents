@@ -41,14 +41,13 @@ export interface SubmitNudgeParams {
   readonly nudgesTableName: string;
   readonly taskId: string;
   readonly userId: string;
-  /** Already trimmed and length-validated by the caller. */
+  /** Non-empty message validated by the caller. */
   readonly message: string;
   readonly rateLimitPerMinute: number;
 }
 
 /**
- * Screen → rate-limit → persist a steering message for a running task. The
- * agent runtime consumes it at its next between-turns seam.
+ * Screen and rate-limit a message before delivery to a live session or the nudge queue.
  *
  * Shared by the REST nudge handler and the Linear agent-session ``prompted``
  * path so both entry points enforce the same guardrail (fail-closed) and the
@@ -59,8 +58,8 @@ export interface SubmitNudgeParams {
  *
  * Throws only on unexpected DynamoDB errors.
  */
-export async function submitNudge(params: SubmitNudgeParams): Promise<SubmitNudgeResult> {
-  const { ddb, nudgesTableName, taskId, userId, message, rateLimitPerMinute } = params;
+export async function prepareNudge(params: SubmitNudgeParams): Promise<SubmitNudgeResult> {
+  const { ddb, nudgesTableName, taskId, message, rateLimitPerMinute } = params;
   const now = new Date();
   const nowIso = now.toISOString();
   const nowEpoch = Math.floor(now.getTime() / 1000);
@@ -108,19 +107,27 @@ export async function submitNudge(params: SubmitNudgeParams): Promise<SubmitNudg
     throw err;
   }
 
-  const nudgeId = ulid();
+  return { kind: 'accepted', nudgeId: ulid(), submittedAt: nowIso };
+}
+
+/** Queue a steering message for the next between-turns check. */
+export async function submitNudge(params: SubmitNudgeParams): Promise<SubmitNudgeResult> {
+  const result = await prepareNudge(params);
+  if (result.kind !== 'accepted') return result;
+
+  const { ddb, nudgesTableName, taskId, userId, message } = params;
   const nudgeRecord: NudgeRecord = {
     task_id: taskId,
-    nudge_id: nudgeId,
+    nudge_id: result.nudgeId,
     user_id: userId,
     message,
-    created_at: nowIso,
+    created_at: result.submittedAt,
     consumed: false,
-    ttl: nowEpoch + NUDGE_RETENTION_SECONDS,
+    ttl: Math.floor(Date.now() / 1000) + NUDGE_RETENTION_SECONDS,
   };
   await ddb.send(new PutCommand({
     TableName: nudgesTableName,
     Item: nudgeRecord,
   }));
-  return { kind: 'accepted', nudgeId, submittedAt: nowIso };
+  return result;
 }

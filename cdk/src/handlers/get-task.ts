@@ -21,7 +21,7 @@ import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { TaskStatus } from '../constructs/task-status';
-import { extractUserId } from './shared/gateway';
+import { canAccessSession, extractUserId } from './shared/gateway';
 import { logger } from './shared/logger';
 import { ErrorCode, errorResponse, successResponse } from './shared/response';
 import { type TaskRecord, toTaskDetail } from './shared/types';
@@ -140,9 +140,9 @@ export async function handler(event: APIGatewayProxyEvent): Promise<APIGatewayPr
       return errorResponse(404, ErrorCode.TASK_NOT_FOUND, `Task ${taskId} not found.`, requestId);
     }
 
-    // 4. Ownership check
+    // 4. Check task access
     const record = result.Item as TaskRecord;
-    if (record.user_id !== userId) {
+    if (!canAccessSession(event, record)) {
       return errorResponse(403, ErrorCode.FORBIDDEN, 'You do not have access to this task.', requestId);
     }
 
@@ -152,7 +152,10 @@ export async function handler(event: APIGatewayProxyEvent): Promise<APIGatewayPr
       : undefined;
 
     // 6. Return task detail
-    return successResponse(200, toTaskDetail(record, queueInfo), requestId);
+    return successResponse(200, {
+      ...toTaskDetail(record, queueInfo),
+      ...(record.interactive && { is_session_owner: record.user_id === userId }),
+    }, requestId);
   } catch (err) {
     logger.error('Failed to get task', { error: String(err), request_id: requestId });
     return errorResponse(500, ErrorCode.INTERNAL_ERROR, 'Internal server error.', requestId);

@@ -582,7 +582,14 @@ export async function hydrateAndTransition(task: TaskRecord, blueprintConfig?: B
   // One GitHub token for all that hydration fetches, the URL attachments included:
   // the repository's own where its blueprint sets one, else the platform's
   // (loadBlueprintConfig has merged the two).
-  const { github_token_secret_arn: githubTokenSecretArn, memory_token_budget: memoryTokenBudget } = blueprintConfig ?? {};
+  const {
+    compute_type: computeType,
+    github_token_secret_arn: githubTokenSecretArn,
+    memory_token_budget: memoryTokenBudget,
+  } = blueprintConfig ?? {};
+  if (task.interactive && computeType !== 'agentcore') {
+    throw new Error('Interactive sessions require AgentCore to deliver replies to the running session.');
+  }
   const hydratedContext = await hydrateContext(task, {
     githubTokenSecretArn,
     memoryId: MEMORY_ID,
@@ -854,6 +861,7 @@ export async function hydrateAndTransition(task: TaskRecord, blueprintConfig?: B
     // default semantics remain the no-op path. Keeps the wire payload
     // slim for the common non-trace case.
     ...(task.trace === true && { trace: true }),
+    ...(task.interactive === true && { interactive: true }),
     ...(blueprintConfig?.model_id && { model_id: blueprintConfig.model_id }),
     ...(blueprintConfig?.system_prompt_overrides && { system_prompt_overrides: blueprintConfig.system_prompt_overrides }),
     // Per-repo build/lint verification commands. Absent → agent defaults

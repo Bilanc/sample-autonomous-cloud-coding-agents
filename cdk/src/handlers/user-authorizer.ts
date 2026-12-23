@@ -91,7 +91,11 @@ export async function handler(event: APIGatewayRequestAuthorizerEvent): Promise<
     try {
       const principal = verifyPropelAuthToken(token, propelAuth);
       const userId = `${PROPELAUTH_USER_PREFIX}${principal.userId}`;
-      return allow(userId, event.methodArn, { userId, ...(principal.email && { email: principal.email }) });
+      return allow(userId, event.methodArn, {
+        userId,
+        sessionOrgId: propelAuth.orgId,
+        ...(principal.email && { email: principal.email }),
+      });
     } catch (err) {
       if (!(err instanceof PropelAuthTokenError)) logger.error('PropelAuth verification error', { error: String(err) });
       else logger.warn('PropelAuth token refused', { reason: err.message });

@@ -20,7 +20,7 @@
 import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { ulid } from 'ulid';
-import { extractUserId } from './shared/gateway';
+import { canAccessSession, extractUserId } from './shared/gateway';
 import { logger } from './shared/logger';
 import { ErrorCode, errorResponse, paginatedResponse } from './shared/response';
 import type { EventRecord, TaskRecord } from './shared/types';
@@ -172,7 +172,7 @@ export async function handler(event: APIGatewayProxyEvent): Promise<APIGatewayPr
       query_mode: queryMode,
     });
 
-    // 4. Verify task exists and user owns it
+    // 4. Verify task exists and the user has access
     const taskResult = await ddb.send(new GetCommand({
       TableName: TABLE_NAME,
       Key: { task_id: taskId },
@@ -183,7 +183,7 @@ export async function handler(event: APIGatewayProxyEvent): Promise<APIGatewayPr
     }
 
     const taskRecord = taskResult.Item as TaskRecord;
-    if (taskRecord.user_id !== userId) {
+    if (!canAccessSession(event, taskRecord)) {
       return errorResponse(403, ErrorCode.FORBIDDEN, 'You do not have access to this task.', requestId);
     }
 

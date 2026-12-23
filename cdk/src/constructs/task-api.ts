@@ -224,7 +224,7 @@ export interface TaskApiProps {
   readonly webhookRetentionDays?: number;
 
   /**
-   * AgentCore runtime ARN for which cancel-task may call `StopRuntimeSession`.
+   * AgentCore runtime ARN for cancellation and interactive session replies.
    * Also passed as `RUNTIME_ARN` to cancel-task so it can resolve the target
    * runtime when a task record lacks `agent_runtime_arn`.
    */
@@ -814,10 +814,6 @@ export class TaskApi extends Construct {
     });
 
     const cancelTaskEnv: Record<string, string> = { ...commonEnv };
-    const stopSessionArn = props.agentCoreStopSessionRuntimeArn;
-    if (stopSessionArn) {
-      cancelTaskEnv.RUNTIME_ARN = stopSessionArn;
-    }
     if (props.ecsClusterArn) {
       cancelTaskEnv.ECS_CLUSTER_ARN = props.ecsClusterArn;
     }
@@ -872,10 +868,12 @@ export class TaskApi extends Construct {
     props.taskTable.grantReadWriteData(cancelTaskFn);
     props.taskEventsTable.grantReadWriteData(cancelTaskFn);
 
-    if (stopSessionArn) {
+    const sessionRuntimeArn = props.agentCoreStopSessionRuntimeArn;
+    if (sessionRuntimeArn) {
+      cancelTaskFn.addEnvironment('RUNTIME_ARN', sessionRuntimeArn);
       cancelTaskFn.addToRolePolicy(new iam.PolicyStatement({
         actions: ['bedrock-agentcore:StopRuntimeSession'],
-        resources: [stopSessionArn, `${stopSessionArn}/*`],
+        resources: [sessionRuntimeArn, `${sessionRuntimeArn}/*`],
       }));
     }
 
@@ -1124,6 +1122,8 @@ export class TaskApi extends Construct {
         handler: 'handler',
         runtime: Runtime.NODEJS_24_X,
         architecture: Architecture.ARM_64,
+        timeout: Duration.seconds(API_HANDLER_TIMEOUT_SECONDS),
+        memorySize: API_HANDLER_MEMORY_MB,
         environment: nudgeTaskEnv,
         bundling: commonBundling,
       });
@@ -1131,6 +1131,12 @@ export class TaskApi extends Construct {
       // Read tasks (ownership + state), read/write nudges (persist + rate-limit counter).
       props.taskTable.grantReadData(nudgeTaskFn);
       props.taskNudgesTable.grantReadWriteData(nudgeTaskFn);
+      if (sessionRuntimeArn) {
+        nudgeTaskFn.addToRolePolicy(new iam.PolicyStatement({
+          actions: ['bedrock-agentcore:InvokeAgentRuntime', 'bedrock-agentcore:InvokeAgentRuntimeForUser'],
+          resources: [sessionRuntimeArn, `${sessionRuntimeArn}/runtime-endpoint/DEFAULT`],
+        }));
+      }
 
       if (props.guardrailId) {
         nudgeTaskFn.addToRolePolicy(new iam.PolicyStatement({

@@ -112,7 +112,7 @@ describe('user-authorizer', () => {
           Resource: 'arn:aws:execute-api:us-east-1:123456789012:api-id/v1/*',
         }],
       },
-      context: { userId: 'propelauth-pa-user', email: 'sam@example.com' },
+      context: { userId: 'propelauth-pa-user', sessionOrgId: ORG, email: 'sam@example.com' },
     });
   });
 

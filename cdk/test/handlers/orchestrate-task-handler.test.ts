@@ -86,11 +86,12 @@ jest.mock('../../src/handlers/shared/preflight', () => ({
 
 const mockStartSession = jest.fn();
 const mockPollSession = jest.fn();
+const mockStopSession = jest.fn();
 jest.mock('../../src/handlers/shared/compute-strategy', () => ({
   resolveComputeStrategy: () => ({
     startSession: (...a: unknown[]) => mockStartSession(...a),
     pollSession: (...a: unknown[]) => mockPollSession(...a),
-    stopSession: jest.fn(),
+    stopSession: (...a: unknown[]) => mockStopSession(...a),
   }),
 }));
 jest.mock('../../src/handlers/shared/strategies/ecs-strategy', () => ({ deleteEcsPayload: jest.fn() }));
@@ -281,6 +282,74 @@ describe('start-session step', () => {
 
     expect(mockStartSession).not.toHaveBeenCalled();
     expect(taskStatus).toBe(TaskStatus.CANCELLED);
+  });
+
+  test('stops an interactive AgentCore session when cancellation wins registration', async () => {
+    // Given cancellation commits after the start request but before the session ID is saved
+    channel = { interactive: true };
+    mockStartSession.mockImplementationOnce(async () => {
+      taskStatus = TaskStatus.CANCELLED;
+      return HANDLE;
+    });
+
+    // When the orchestrator cannot register the new session
+    await handler({ task_id: 'TASK001' }, fakeContext().ctx as never);
+
+    // Then it stops that session and finalizes the cancellation without launching a replacement
+    expect(taskStatus).toBe(TaskStatus.CANCELLED);
+    expect(mockStartSession).toHaveBeenCalledTimes(1);
+    expect(mockStopSession).toHaveBeenCalledTimes(1);
+    expect(mockStopSession).toHaveBeenCalledWith(HANDLE);
+    expect(mockFailTask).not.toHaveBeenCalled();
+    expect(mockFinalizeTask).toHaveBeenCalledWith('TASK001', { attempts: 0 }, 'user-1');
+  });
+
+  test.each([true, false])('stops a newly registered session on cancellation only when interactive=%s', async (interactive) => {
+    // Given cancellation read the task before registration and committed just after it
+    channel = { interactive };
+    mockPollTaskStatus.mockResolvedValue({ attempts: 1, lastStatus: TaskStatus.CANCELLED });
+
+    // When the orchestrator observes the cancelled task
+    await handler({ task_id: 'TASK001' }, pollingContext() as never);
+
+    // Then only an interactive runner needs a stop to keep it from waiting for replies
+    expect(mockStopSession.mock.calls).toEqual(interactive ? [[HANDLE]] : []);
+  });
+
+  test.each([TaskStatus.RUNNING, TaskStatus.AWAITING_APPROVAL])(
+    'preserves the registered interactive session in %s after a lost response', async (status) => {
+      // Given registration committed but DynamoDB did not return its response
+      channel = { interactive: true };
+      mockTransitionTask.mockImplementationOnce(async () => {
+        channel.session_id = HANDLE.sessionId;
+        taskStatus = status;
+        throw new Error('DynamoDB response lost');
+      });
+
+      // When the orchestrator checks the saved session
+      await handler({ task_id: 'TASK001' }, fakeContext().ctx as never);
+
+      // Then the same session continues without a second launch or stop
+      expect(mockLoadTask).toHaveBeenLastCalledWith('TASK001', true);
+      expect(mockStartSession).toHaveBeenCalledTimes(1);
+      expect(mockStopSession).not.toHaveBeenCalled();
+      expect(mockFailTask).not.toHaveBeenCalled();
+      expect(mockFinalizeTask).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test('stops an interactive session when registration never committed', async () => {
+    // Given the session started but the task is still hydrating
+    channel = { interactive: true };
+    mockTransitionTask.mockRejectedValueOnce(new Error('Registration failed'));
+
+    // When the start step fails
+    await expect(handler({ task_id: 'TASK001' }, fakeContext().ctx as never)).rejects.toThrow();
+
+    // Then the session cannot wait for replies to a failed task
+    expect(mockStartSession).toHaveBeenCalledTimes(1);
+    expect(mockStopSession).toHaveBeenCalledWith(HANDLE);
+    expect(taskStatus).toBe(TaskStatus.FAILED);
   });
 
   test('starts no session when only a strongly consistent read shows the cancel', async () => {

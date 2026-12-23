@@ -29,6 +29,12 @@ jest.mock('@aws-sdk/lib-dynamodb', () => ({
   UpdateCommand: jest.fn((input: unknown) => ({ _type: 'Update', input })),
 }));
 
+const mockRuntimeSend = jest.fn();
+jest.mock('@aws-sdk/client-bedrock-agentcore', () => ({
+  BedrockAgentCoreClient: jest.fn(() => ({ send: mockRuntimeSend })),
+  InvokeAgentRuntimeCommand: jest.fn((input: unknown) => ({ input })),
+}));
+
 const mockBedrockSend = jest.fn();
 jest.mock('@aws-sdk/client-bedrock-runtime', () => ({
   BedrockRuntimeClient: jest.fn(() => ({ send: mockBedrockSend })),
@@ -122,6 +128,145 @@ beforeEach(() => {
   ulidCounter = 0;
   mockBedrockSend.mockResolvedValue({ action: 'NONE' });
   primeHappyPath();
+});
+
+describe('nudge-task handler — interactive replies', () => {
+  const task = {
+    ...RUNNING_TASK,
+    interactive: true,
+    session_org_id: 'org-1',
+    compute_type: 'agentcore',
+    session_id: '883786e8-061a-40b0-b706-3423b74666f9',
+    agent_runtime_arn: 'arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/agent-1234567890',
+  };
+
+  test('delivers a teammate’s full reply to the same runtime and session under the original owner', async () => {
+    // Given a teammate replying to an interactive task after the first answer
+    primeHappyPath(task);
+    const message = '  ' + 'new instructions'.repeat(500) + '\n';
+    const event = makeEvent({ body: JSON.stringify({ message }) });
+    event.requestContext.authorizer = { userId: 'propelauth-teammate', sessionOrgId: 'org-1' };
+    mockRuntimeSend.mockResolvedValueOnce({
+      statusCode: 200,
+      response: { transformToString: async () => JSON.stringify({ output: { accepted: true, message_id: 'ULID1' } }) },
+    });
+
+    // When the waiting runner acknowledges this message
+    const result = await handler(event);
+
+    // Then the screened reply goes directly to that session without a second copy in the queue
+    expect(result.statusCode).toBe(202);
+    expect(JSON.parse(result.body).data.nudge_id).toBe('ULID1');
+    expect(mockBedrockSend.mock.calls[0][0].input.content).toEqual([{ text: { text: message } }]);
+    expect(mockRuntimeSend).toHaveBeenCalledTimes(1);
+    const input = mockRuntimeSend.mock.calls[0][0].input;
+    expect(input).toMatchObject({
+      agentRuntimeArn: task.agent_runtime_arn,
+      runtimeSessionId: task.session_id,
+      runtimeUserId: task.user_id,
+      accept: 'application/json',
+      contentType: 'application/json',
+    });
+    expect(JSON.parse(new TextDecoder().decode(input.payload))).toEqual({
+      input: { action: 'reply', task_id: task.task_id, message, message_id: 'ULID1', user_id: 'propelauth-teammate' },
+    });
+    expect(mockSend.mock.calls.map(([command]) => command._type)).toEqual(['Get', 'Update']);
+  });
+
+  test('refuses a reply from another organisation before screening', async () => {
+    // Given a signed-in teammate in another organisation
+    primeHappyPath(task);
+    const event = makeEvent();
+    event.requestContext.authorizer = { userId: 'propelauth-teammate', sessionOrgId: 'org-2' };
+
+    // When they submit a reply
+    const result = await handler(event);
+
+    // Then the runtime and guardrail do not receive it
+    expect(result.statusCode).toBe(403);
+    expect(mockRuntimeSend).not.toHaveBeenCalled();
+    expect(mockBedrockSend).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { status: 'HYDRATING' },
+    { status: 'FINALIZING' },
+    { status: 'COMPLETED' },
+    { compute_type: 'ecs' },
+    { session_id: undefined },
+    { agent_runtime_arn: undefined },
+  ])('does not route a reply without a live AgentCore session (%j)', async (overrides) => {
+    // Given a task without an active session
+    primeHappyPath({ ...task, ...overrides });
+
+    // When the owner replies
+    const result = await handler(makeEvent());
+
+    // Then the API neither starts a new session nor queues a nudge
+    expect(result.statusCode).toBe(409);
+    expect(mockRuntimeSend).not.toHaveBeenCalled();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  test('blocks a reply before invoking the session when the guardrail intervenes', async () => {
+    // Given a message rejected by the guardrail
+    primeHappyPath(task);
+    mockBedrockSend.mockResolvedValueOnce({ action: 'GUARDRAIL_INTERVENED' });
+
+    // When the owner replies
+    const result = await handler(makeEvent());
+
+    // Then the API rejects the message without consuming a rate-limit slot
+    expect(result.statusCode).toBe(400);
+    expect(mockRuntimeSend).not.toHaveBeenCalled();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  test('rate-limits interactive replies before invoking the session', async () => {
+    // Given a task that has used all its messages for the minute
+    mockSend.mockReset().mockResolvedValueOnce({ Item: task })
+      .mockRejectedValueOnce({ name: 'ConditionalCheckFailedException' });
+
+    // When the owner replies
+    const result = await handler(makeEvent());
+
+    // Then no reply reaches the session
+    expect(result.statusCode).toBe(429);
+    expect(mockRuntimeSend).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [200, JSON.stringify({ output: { accepted: false, reason: 'session_unavailable' } }), 409],
+    [200, JSON.stringify({ output: { accepted: true, message_id: 'another-id' } }), 503],
+    [200, JSON.stringify({ output: { status: 'started' } }), 503],
+    [200, 'invalid JSON', 503],
+    [202, JSON.stringify({ output: { accepted: true, message_id: 'ULID1' } }), 503],
+  ] as const)('requires the runner to acknowledge the message (%d, %s)', async (statusCode, body, expected) => {
+    // Given a runtime response that does not confirm delivery
+    primeHappyPath(task);
+    mockRuntimeSend.mockResolvedValueOnce({ statusCode, response: { transformToString: async () => body } });
+
+    // When the session owner sends a reply
+    const result = await handler(makeEvent());
+
+    // Then the API reports the refusal without queuing a fallback nudge
+    expect(result.statusCode).toBe(expected);
+    expect(mockSend).toHaveBeenCalledTimes(2);
+  });
+
+  test('does not expose runtime errors or retry through the queue', async () => {
+    // Given an interactive session the runtime cannot reach
+    primeHappyPath(task);
+    mockRuntimeSend.mockRejectedValueOnce(new Error('sensitive runtime error'));
+
+    // When the owner sends a reply
+    const result = await handler(makeEvent());
+
+    // Then the caller sees a delivery failure without internal details
+    expect(result.statusCode).toBe(503);
+    expect(result.body).not.toContain('sensitive runtime error');
+    expect(mockSend).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('nudge-task handler — happy path', () => {

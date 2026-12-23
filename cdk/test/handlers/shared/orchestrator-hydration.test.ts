@@ -106,6 +106,36 @@ beforeEach(() => {
   mockLoadRepoConfig.mockResolvedValue(null);
 });
 
+describe('hydrateAndTransition: interactive sessions', () => {
+  test('requests an interactive AgentCore runner only for opted-in tasks', async () => {
+    // Given an ordinary task and a Factory session using the same AgentCore deployment
+    const config = await loadBlueprintConfig(task);
+
+    // When the orchestrator prepares both invocations
+    const session = await hydrateAndTransition({ ...task, interactive: true, session_org_id: 'org-1' }, config);
+    const ordinary = await hydrateAndTransition(task, config);
+
+    // Then only the session waits for replies and its authorization scope stays in the Task API
+    expect(session.interactive).toBe(true);
+    expect(session).not.toHaveProperty('session_org_id');
+    expect(ordinary).not.toHaveProperty('interactive');
+  });
+
+  test.each(['ecs', 'lambda-microvm'] as const)('refuses interactive sessions on %s', async (computeType) => {
+    // Given a repository that runs on a backend without a reply path
+    mockLoadRepoConfig.mockResolvedValue({ compute_type: computeType });
+    const config = await loadBlueprintConfig(task);
+
+    // When an interactive session requests that backend
+    const invocation = hydrateAndTransition({ ...task, interactive: true }, config);
+
+    // Then the session fails before loading context while ordinary tasks still run
+    await expect(invocation).rejects.toThrow('Interactive sessions require AgentCore');
+    expect(mockHydrateContext).not.toHaveBeenCalled();
+    await expect(hydrateAndTransition(task, config)).resolves.not.toHaveProperty('interactive');
+  });
+});
+
 describe('hydrateAndTransition: guardrail_blocked event', () => {
   test('has no undefined value when the task has no pull request', async () => {
     mockHydrateContext.mockResolvedValue({

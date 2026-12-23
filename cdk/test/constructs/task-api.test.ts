@@ -771,6 +771,7 @@ describe('TaskApi construct — confirm-uploads admission cap', () => {
 
 describe('TaskApi construct — nudge endpoint (Phase 2)', () => {
   let nudgeTemplate: Template;
+  const runtimeArn = 'arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/agent-1234567890';
 
   beforeAll(() => {
     const app = new App();
@@ -790,6 +791,7 @@ describe('TaskApi construct — nudge endpoint (Phase 2)', () => {
       taskTable,
       taskEventsTable,
       taskNudgesTable,
+      agentCoreStopSessionRuntimeArn: runtimeArn,
       guardrailId: 'gr-abc',
       guardrailVersion: '1',
     });
@@ -857,6 +859,25 @@ describe('TaskApi construct — nudge endpoint (Phase 2)', () => {
           }),
         ]),
       },
+    });
+  });
+
+  test('allows replies only on the deployment runtime and its default endpoint', () => {
+    // Given a Task API with an AgentCore runtime
+    const policies = nudgeTemplate.findResources('AWS::IAM::Policy');
+
+    // When the nudge handler is deployed
+    const policy = Object.entries(policies).find(([id]) => id.includes('NudgeTaskFn'))?.[1];
+
+    // Then it can invoke that runtime for its owner within the normal API timeout
+    expect(policy?.Properties.PolicyDocument.Statement).toContainEqual({
+      Action: ['bedrock-agentcore:InvokeAgentRuntime', 'bedrock-agentcore:InvokeAgentRuntimeForUser'],
+      Effect: 'Allow',
+      Resource: [runtimeArn, runtimeArn + '/runtime-endpoint/DEFAULT'],
+    });
+    nudgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
+      Environment: { Variables: { NUDGES_TABLE_NAME: Match.anyValue() } },
+      Timeout: 15,
     });
   });
 

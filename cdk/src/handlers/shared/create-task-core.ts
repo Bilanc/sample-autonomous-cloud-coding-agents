@@ -74,6 +74,8 @@ import { disallowedWorkflowModel, getWorkflowDescriptor, isValidWorkflowRef, res
  */
 export interface TaskCreationContext {
   readonly userId: string;
+  /** Verified organization for an interactive Factory session only. */
+  readonly sharedSession?: { readonly interactive: true; readonly session_org_id: string };
   /**
    * Cognito group names used as team IDs for fleet budgets. The direct API
    * supplies these from the authenticated JWT; headless channel adapters omit
@@ -772,6 +774,7 @@ export async function createTaskCore(
   const taskRecord: TaskRecord = {
     task_id: taskId,
     user_id: context.userId,
+    ...context.sharedSession,
     ...(budgetAdmission.teamIds.length > 0 && { team_ids: budgetAdmission.teamIds }),
     status: initialStatus,
     ...(body.repo ? { repo: body.repo } : {}),

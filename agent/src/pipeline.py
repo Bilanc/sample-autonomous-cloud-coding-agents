@@ -34,6 +34,7 @@ from jira_reactions import (
     transition_task_started,
 )
 from linear_reactions import react_task_finished, react_task_started
+from live_session import get_live_session
 from models import AgentResult, HydratedContext, RepoSetup, TaskConfig, TaskResult
 from observability import current_otel_trace_id, task_span
 from post_hooks import (
@@ -1085,7 +1086,10 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
             **({"user.id": config.user_id} if config.user_id else {}),
         },
     ) as root_span:
-        task_state.write_running(config.task_id)
+        # For interactive tasks the orchestrator must register the runtime and
+        # session ID atomically with RUNNING, before replies can be accepted.
+        if get_live_session(config.task_id) is None:
+            task_state.write_running(config.task_id)
         task_state.write_heartbeat(config.task_id)
 
         agent_result: AgentResult | None = None

@@ -132,6 +132,60 @@ describe('create-task handler', () => {
     expect(mockLambdaSend).toHaveBeenCalledTimes(1);
   });
 
+  test('shares an interactive session only with the verified Factory organization', async () => {
+    // Given a Factory user whose request names a different organization
+    const event = makeEvent({
+      body: JSON.stringify({ task_description: 'Explain the change', interactive: true, session_org_id: 'other-org' }),
+      headers: { 'X-Org-Id': 'other-org' },
+    });
+    event.requestContext.authorizer = { userId: 'propelauth-owner', sessionOrgId: 'verified-org' };
+
+    // When the user starts a session
+    const result = await handler(event);
+
+    // Then the stored task uses the organization verified by the authorizer
+    expect(result.statusCode).toBe(201);
+    expect(mockSend.mock.calls[0][0].input.Item).toMatchObject({
+      user_id: 'propelauth-owner',
+      interactive: true,
+      session_org_id: 'verified-org',
+    });
+  });
+
+  test('keeps ordinary Factory tasks private', async () => {
+    // Given a Factory user requesting an ordinary task with an extra organization field
+    const event = makeEvent({ body: JSON.stringify({ task_description: 'Explain the change', session_org_id: 'org' }) });
+    event.requestContext.authorizer = { userId: 'propelauth-owner', sessionOrgId: 'org' };
+
+    // When the task is created
+    const result = await handler(event);
+
+    // Then the task has no session access grant
+    expect(result.statusCode).toBe(201);
+    const task = mockSend.mock.calls[0][0].input.Item;
+    expect(task).not.toHaveProperty('interactive');
+    expect(task).not.toHaveProperty('session_org_id');
+  });
+
+  test.each([
+    [true, 403],
+    ['true', 400],
+  ])('rejects an unverified interactive request with interactive=%j', async (interactive, status) => {
+    // Given a Cognito caller with no verified Factory organization
+    const event = makeEvent({
+      body: JSON.stringify({ task_description: 'Explain the change', interactive, session_org_id: 'org' }),
+      headers: { 'X-Org-Id': 'org' },
+    });
+
+    // When the caller tries to start a shared session
+    const result = await handler(event);
+
+    // Then the request fails before the task is written or started
+    expect(result.statusCode).toBe(status);
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(mockLambdaSend).not.toHaveBeenCalled();
+  });
+
   test('returns 401 when user is not authenticated', async () => {
     const event = makeEvent();
     event.requestContext.authorizer = null;

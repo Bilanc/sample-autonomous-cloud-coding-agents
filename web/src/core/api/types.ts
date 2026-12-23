@@ -211,6 +211,8 @@ export interface Scoreboard {
 
 /** Task detail returned by GET /v1/tasks/{task_id}. */
 export interface TaskDetail {
+  readonly is_session_owner?: boolean;
+  readonly waiting_for_reply?: boolean;
   readonly task_id: string;
   readonly status: TaskStatusType;
   readonly repo: string | null;
@@ -349,6 +351,7 @@ export interface StartLinearIssueResponse {
 
 /** POST /v1/tasks body: the subset the console sends. */
 export interface CreateTaskRequest {
+  readonly interactive?: boolean;
   readonly repo: string;
   /** Always sent: an absent ref makes the server pick the repo-less `default/agent-v1` workflow. */
   readonly workflow_ref: string;

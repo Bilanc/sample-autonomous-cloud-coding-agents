@@ -656,7 +656,9 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
     # Interactive tasks use the same Claude client to answer each queued message.
     session = get_live_session(config.task_id)
     if session:
-        wait_for_next_user_message = partial(session.wait_for_next_user_message, progress=progress)
+        wait_for_next_user_message = partial(
+            session.wait_for_next_user_message, progress_logger=progress
+        )
     broker = None
     try:
         lifecycle = get_context(config.task_id or "")
@@ -913,7 +915,8 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
             result.status = "error"
             result.error = f"Claude session failed: {err_text}"
     finally:
-        # A reply during disconnect or post-run delivery would have no consumer.
+        # The runner has finished and can no longer pass user messages to Claude.
+        # Close the live session so the server rejects new user messages.
         if session:
             session.close()
         # Also cover startup/query failure and cancellation, before pipeline

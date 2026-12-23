@@ -59,7 +59,7 @@ class LiveSession:
             return True
 
     async def wait_for_next_user_message(
-        self, result: AgentResult, *, progress: _ProgressWriter | None
+        self, result: AgentResult, *, progress_logger: _ProgressWriter | None
     ) -> str | None:
         # A message can arrive before the previous response finishes. Only this
         # thread drains the inbox, after the SDK has finished the response.
@@ -68,8 +68,10 @@ class LiveSession:
         if not ready.done():
             task_state.write_waiting_for_reply(self.task_id, True)
             try:
-                if progress:
-                    progress.write_agent_milestone("waiting_for_reply", f"turn={result.turns}")
+                if progress_logger:
+                    progress_logger.write_agent_milestone(
+                        "waiting_for_reply", f"turn={result.turns}"
+                    )
                 timeout = (
                     None if self._deadline is None else max(0, self._deadline - time.monotonic())
                 )
@@ -87,8 +89,8 @@ class LiveSession:
             # Keep the runner ready for the next turn until the queue is empty.
             if not self._pending:
                 self._ready = Future()
-        if progress:
-            progress.write_agent_milestone(
+        if progress_logger:
+            progress_logger.write_agent_milestone(
                 "nudge_acknowledged",
                 f"Reply (id={message_id}, user={user_id}): {_screened(message)}",
             )

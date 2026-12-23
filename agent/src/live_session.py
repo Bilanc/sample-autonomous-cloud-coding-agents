@@ -50,6 +50,7 @@ class LiveSession:
                 return False
             if self._deadline is not None and time.monotonic() >= self._deadline:
                 return False
+            # Acknowledge retries without sending the same message to Claude twice.
             if message_id not in self._seen:
                 self._seen.add(message_id)
                 self._pending.append((message_id, user_id, message))
@@ -83,6 +84,7 @@ class LiveSession:
             if not self._pending or _sessions.get(self.task_id) is not self:
                 return None
             message_id, user_id, message = self._pending.popleft()
+            # Keep the runner ready for the next turn until the queue is empty.
             if not self._pending:
                 self._ready = Future()
         if progress:
@@ -95,6 +97,7 @@ class LiveSession:
     def close(self) -> None:
         with _lock:
             if _sessions.get(self.task_id) is self:
+                # Unregister before waking the runner so it knows to stop waiting.
                 del _sessions[self.task_id]
                 if not self._ready.done():
                     self._ready.set_result(None)

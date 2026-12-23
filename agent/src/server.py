@@ -496,6 +496,7 @@ def _run_task_background(
             )
             task_state.write_terminal(task_id, "FAILED", backup.model_dump())
     finally:
+        # Setup can fail before the runner takes responsibility for closing the session.
         if live_session:
             live_session.close()
         if lifecycle:
@@ -760,15 +761,19 @@ async def invoke_agent(request: Request, body: InvocationRequest):
         f"session={session_hdr[:20]!r} body_input_keys={list(body.input.keys())}"
     )
 
+    # New tasks and replies share this endpoint. Only new tasks need setup.
     inp = body.input
     if inp.get("action") == "reply":
-        # A reply can land on a fresh runtime after eviction. Never start a task
-        # or resolve credentials for a message intended for a missing session.
+        # If the sandbox expires or fails a health check, AgentCore can send a reply
+        # to a new sandbox with the same session ID. The live session existed only
+        # in the original server's memory, so reject the reply before resolving
+        # credentials or starting a new task.
         if not all(
             isinstance(inp.get(k), str) and inp[k].strip()
             for k in ("task_id", "message_id", "user_id", "message")
         ):
             return JSONResponse(status_code=400, content={"error": "Invalid session reply"})
+        # Acknowledge delivery to the queue while the runner may still be answering.
         session = get_live_session(inp["task_id"])
         if session and session.deliver(
             session_hdr, inp["message_id"], inp["user_id"], inp["message"]
@@ -818,6 +823,7 @@ async def invoke_agent(request: Request, body: InvocationRequest):
     if inp.get("interactive") is True:
         if not session_hdr or not task_id:
             return JSONResponse(status_code=400, content={"error": "Missing task or session ID"})
+        # Register before starting the pipeline so the runner can find the session by task ID.
         session = LiveSession(task_id, session_hdr)
         if not session.register():
             return JSONResponse(status_code=409, content={"error": "Session already running"})

@@ -653,6 +653,7 @@ async def run_agent(  # noqa: C901 -- 40 since #904 (37 when the ceiling of 15 w
     from microvm_credentials import ScopedCredentialBroker
     from microvm_lifecycle import get_context
 
+    # Interactive tasks use the same Claude client to answer each queued message.
     session = get_live_session(config.task_id)
     if session:
         wait_for_next_user_message = partial(session.wait_for_next_user_message, progress=progress)

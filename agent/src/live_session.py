@@ -57,7 +57,7 @@ class LiveSession:
                     self._ready.set_result(None)
             return True
 
-    async def wait_for_reply(
+    async def wait_for_next_user_message(
         self, result: AgentResult, *, progress: _ProgressWriter | None
     ) -> str | None:
         # A message can arrive before the previous response finishes. Only this

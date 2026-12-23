@@ -354,7 +354,10 @@ def test_working_session_queues_replies_once_in_order(client, monkeypatch):
 
         # Then each message reaches the runner in order without another task setup
         for expected in ["first", "second"]:
-            assert asyncio.run(session.wait_for_reply(AgentResult(), progress=None)) == expected
+            assert (
+                asyncio.run(session.wait_for_next_user_message(AgentResult(), progress=None))
+                == expected
+            )
         setup.assert_not_called()
     finally:
         session.close()
@@ -407,7 +410,7 @@ def test_session_wait_respects_remaining_lifetime(monkeypatch):
     assert session.register()
     try:
         # When the runner has finished an answer
-        reply = asyncio.run(session.wait_for_reply(AgentResult(), progress=None))
+        reply = asyncio.run(session.wait_for_next_user_message(AgentResult(), progress=None))
 
         # Then the workflow can finish without issuing another query
         assert reply is None

@@ -1086,8 +1086,8 @@ def run_task(  # noqa: C901 -- 53 when the ceiling of 15 was set; must not grow
             **({"user.id": config.user_id} if config.user_id else {}),
         },
     ) as root_span:
-        # For interactive tasks the orchestrator must register the runtime and
-        # session ID atomically with RUNNING, before replies can be accepted.
+        # The orchestrator marks interactive tasks RUNNING when it saves the AgentCore
+        # session ID. Marking them earlier would let users reply before routing is ready.
         if get_live_session(config.task_id) is None:
             task_state.write_running(config.task_id)
         task_state.write_heartbeat(config.task_id)

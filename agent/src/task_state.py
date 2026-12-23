@@ -219,13 +219,14 @@ def write_running(task_id: str) -> None:
 
 
 def write_waiting_for_reply(task_id: str, waiting: bool) -> None:
-    """Keep the task RUNNING so heartbeat, billing and cancellation stay active."""
+    """Record when the runner is waiting for user input without changing task status."""
     try:
         table = _get_table()
         if table is not None:
             table.update_item(
                 Key={"task_id": task_id},
                 UpdateExpression="SET waiting_for_reply = :waiting, updated_at = :now",
+                # Claude can finish its first answer before the orchestrator marks the task RUNNING.
                 ConditionExpression="#s IN (:hydrating, :running)",
                 ExpressionAttributeNames={"#s": "status"},
                 ExpressionAttributeValues={

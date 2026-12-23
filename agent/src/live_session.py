@@ -26,7 +26,11 @@ def get_live_session(task_id: str) -> LiveSession | None:
 
 
 class LiveSession:
-    """One consumer in the pipeline thread, with replies arriving on the HTTP thread."""
+    """Hold one task's user messages in memory inside the AgentCore sandbox.
+
+    The HTTP thread queues messages. The runner reads them on the pipeline
+    thread between turns in the same Claude conversation.
+    """
 
     def __init__(self, task_id: str, session_id: str) -> None:
         self.task_id = task_id
@@ -34,7 +38,7 @@ class LiveSession:
         self._seen: set[str] = set()
         self._pending: deque[tuple[str, str, str]] = deque()
         self._ready: Future[None] = Future()
-        # Use the sandbox lifetime and the same shutdown reserve as approval waits.
+        # Stop waiting early enough for the pipeline to finish before the sandbox expires.
         lifetime = _remaining_maxlifetime_s()
         self._deadline = (
             time.monotonic() + lifetime - CLEANUP_MARGIN_120S if lifetime is not None else None
@@ -46,6 +50,7 @@ class LiveSession:
 
     def deliver(self, session_id: str, message_id: str, user_id: str, message: str) -> bool:
         with _lock:
+            # The runner may have closed this session since the server looked it up.
             if session_id != self.session_id or _sessions.get(self.task_id) is not self:
                 return False
             if self._deadline is not None and time.monotonic() >= self._deadline:
@@ -61,8 +66,7 @@ class LiveSession:
     async def wait_for_next_user_message(
         self, result: AgentResult, *, progress_logger: _ProgressWriter | None
     ) -> str | None:
-        # A message can arrive before the previous response finishes. Only this
-        # thread drains the inbox, after the SDK has finished the response.
+        # If a user message arrived while Claude was answering, skip the wait.
         with _lock:
             ready = self._ready
         if not ready.done():
@@ -86,7 +90,7 @@ class LiveSession:
             if not self._pending or _sessions.get(self.task_id) is not self:
                 return None
             message_id, user_id, message = self._pending.popleft()
-            # Keep the runner ready for the next turn until the queue is empty.
+            # Leave the signal set while more user messages are queued.
             if not self._pending:
                 self._ready = Future()
         if progress_logger:
@@ -99,7 +103,7 @@ class LiveSession:
     def close(self) -> None:
         with _lock:
             if _sessions.get(self.task_id) is self:
-                # Unregister before waking the runner so it knows to stop waiting.
+                # Wake a waiting runner so it can exit without another user message.
                 del _sessions[self.task_id]
                 if not self._ready.done():
                     self._ready.set_result(None)

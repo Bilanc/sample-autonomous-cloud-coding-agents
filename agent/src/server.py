@@ -496,7 +496,7 @@ def _run_task_background(
             )
             task_state.write_terminal(task_id, "FAILED", backup.model_dump())
     finally:
-        # Setup can fail before the runner takes responsibility for closing the session.
+        # Close the live session here too in case setup failed before the runner started.
         if live_session:
             live_session.close()
         if lifecycle:
@@ -761,26 +761,29 @@ async def invoke_agent(request: Request, body: InvocationRequest):
         f"session={session_hdr[:20]!r} body_input_keys={list(body.input.keys())}"
     )
 
-    # New tasks and replies share this endpoint. Only new tasks need setup.
     inp = body.input
+    # Handle replies here so they skip credential lookup and new-task setup.
     if inp.get("action") == "reply":
-        # If the sandbox expires or fails a health check, AgentCore can send a reply
-        # to a new sandbox with the same session ID. The live session existed only
-        # in the original server's memory, so reject the reply before resolving
-        # credentials or starting a new task.
+        # Require nonblank task, message and user IDs plus the user's message.
         if not all(
             isinstance(inp.get(k), str) and inp[k].strip()
             for k in ("task_id", "message_id", "user_id", "message")
         ):
             return JSONResponse(status_code=400, content={"error": "Invalid session reply"})
-        # Acknowledge delivery to the queue while the runner may still be answering.
+
+        # The task ID finds the queue of user messages in this server's memory.
+        # Delivery also checks that the reply targets the same AgentCore sandbox session.
         session = get_live_session(inp["task_id"])
         if session and session.deliver(
             session_hdr, inp["message_id"], inp["user_id"], inp["message"]
         ):
+            # The server can confirm receipt while Claude is still answering.
             return JSONResponse(
                 content={"output": {"accepted": True, "message_id": inp["message_id"]}}
             )
+
+        # If the sandbox expires or fails a health check, AgentCore can reuse its
+        # session ID in a new sandbox. The original server's in-memory queue is gone.
         return JSONResponse(
             content={"output": {"accepted": False, "reason": "session_unavailable"}}
         )
@@ -823,7 +826,7 @@ async def invoke_agent(request: Request, body: InvocationRequest):
     if inp.get("interactive") is True:
         if not session_hdr or not task_id:
             return JSONResponse(status_code=400, content={"error": "Missing task or session ID"})
-        # Register before starting the pipeline so the runner can find the session by task ID.
+        # Register first so the runner can find this task's queue as soon as it starts.
         session = LiveSession(task_id, session_hdr)
         if not session.register():
             return JSONResponse(status_code=409, content={"error": "Session already running"})

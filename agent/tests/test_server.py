@@ -337,7 +337,7 @@ def test_working_session_queues_replies_once_in_order(client, monkeypatch):
     monkeypatch.setattr(server, "_extract_invocation_params", setup)
     headers = {"X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": "original"}
     try:
-        # When two replies arrive before the SDK is ready and one is retried
+        # When the server receives two replies before the SDK is ready and sees the first ID twice
         for message_id, text in [("a", "first"), ("a", "first"), ("b", "second")]:
             reply = {
                 "input": {

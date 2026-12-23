@@ -38,7 +38,8 @@ class LiveSession:
         self._seen: set[str] = set()
         self._pending: deque[tuple[str, str, str]] = deque()
         self._ready: Future[None] = Future()
-        # Stop waiting early enough for the pipeline to finish before the sandbox expires.
+        # Reserve the last two minutes of the sandbox's lifetime for cleanup,
+        # just as we do when waiting for human tool approval.
         lifetime = _remaining_maxlifetime_s()
         self._deadline = (
             time.monotonic() + lifetime - CLEANUP_MARGIN_120S if lifetime is not None else None
@@ -55,7 +56,8 @@ class LiveSession:
                 return False
             if self._deadline is not None and time.monotonic() >= self._deadline:
                 return False
-            # Acknowledge retries without sending the same message to Claude twice.
+            # If the sandbox receives the same message ID twice, the server confirms
+            # receipt to the Task API both times but queues the user message only once.
             if message_id not in self._seen:
                 self._seen.add(message_id)
                 self._pending.append((message_id, user_id, message))
